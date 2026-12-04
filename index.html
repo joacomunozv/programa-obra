@@ -1463,7 +1463,30 @@ function viewCal() {
     <p class="small muted">Una fecha por línea: <code>2027-04-02 Viernes Santo</code>. Al guardar se recalcula el programa.</p>
     <textarea class="inp" id="cFer" rows="14" style="width:100%;font-family:ui-monospace,monospace">${S.feriados.map(f => f.fecha + ' ' + (f.nombre || '')).join('\n')}</textarea>
     <div style="margin-top:8px"><button class="btn pri edit-only" onclick="saveFeriados()">Guardar feriados</button></div></div>
-  <div class="card" style="max-width:640px"><h3>Historial de guardados</h3><div id="histBox" class="small muted">${Store.remote() ? '<button class=btn onclick="loadHist()">Ver historial</button>' : 'Disponible en modo servidor.'}</div></div>`;
+  <div class="card" style="max-width:640px"><h3>Historial de guardados</h3><div id="histBox" class="small muted">${Store.remote() ? '<button class=btn onclick="loadHist()">Ver historial</button>' : 'Disponible en modo servidor.'}</div></div>
+  <div class="card" style="max-width:1000px"><h3>Historial de cambios (por celda)</h3>${Store.remote() ? `<p class="small muted">Quién cambió qué y cuándo, con el valor anterior y el nuevo (hora de Chile). Las cargas masivas aparecen como una sola fila.</p>
+    <div class="f2"><div class="f"><label>Usuario</label><input class="inp" id="cbUsu" placeholder="parte del nombre"></div><div class="f"><label>Partida (ID o parte del nombre)</label><input class="inp" id="cbTxt"></div></div>
+    <div class="f2"><div class="f"><label>Desde</label><input class="inp" type="date" id="cbDesde"></div><div class="f"><label>Hasta</label><input class="inp" type="date" id="cbHasta"></div></div>
+    <button class="btn" onclick="loadCambios()">Ver cambios</button><div id="cbOut" style="margin-top:10px"></div>` : '<p class="small muted">Disponible en modo servidor.</p>'}</div>`;
+}
+/** Bitácora de cambios por celda: consulta al servidor (hoja "Cambios") y filtra por usuario / partida / fechas. */
+async function loadCambios() {
+  const q = { id: S.project.id, limit: 2000 };
+  const usu = $('#cbUsu').value.trim().toLowerCase(), txt = $('#cbTxt').value.trim().toLowerCase();
+  if (/^\d+$/.test(txt)) q.uid = txt;
+  if ($('#cbDesde').value) q.desde = $('#cbDesde').value;
+  if ($('#cbHasta').value) q.hasta = $('#cbHasta').value;
+  try {
+    const r = await Store.call('getCambios', q);
+    let L = r.cambios || [];
+    if (usu) L = L.filter(x => String(x.usuario).toLowerCase().includes(usu));
+    if (txt && !q.uid) L = L.filter(x => String(x.tarea).toLowerCase().includes(txt));
+    const v = x => x === '' || x == null ? '<span class="muted">(vacío)</span>' : esc(x);
+    $('#cbOut').innerHTML = L.length
+      ? `<p class="small muted">${L.length} registros (más recientes primero)</p><div style="max-height:420px;overflow:auto"><table class="t"><tr><th>Fecha y hora</th><th>Usuario</th><th>Ver.</th><th>Tipo</th><th>ID</th><th>Partida</th><th>Campo</th><th>Antes</th><th>Después</th></tr>`
+        + L.map(x => `<tr><td>${esc(x.fecha)}</td><td>${esc(x.usuario)}</td><td>v${esc(x.version)}</td><td>${esc(x.tipo)}</td><td>${esc(x.uid)}</td><td>${esc(x.tarea)}</td><td>${esc(x.campo)}</td><td>${v(x.antes)}</td><td>${v(x.despues)}</td></tr>`).join('') + '</table></div>'
+      : '<p class="small muted">Sin cambios registrados con esos filtros.</p>';
+  } catch (e) { toast(e.message); }
 }
 function applyProjectCfg() {
   snap();
