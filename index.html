@@ -519,7 +519,13 @@ function schedule() {
     else t._est = 'Por iniciar';
     t._late = /Debió|Atrasada/.test(t._est);
     t._var = (t.blf && t.finish) ? Cal.fi(dn(t.finish)) - Cal.fi(dn(t.blf)) : null;
+    // atraso: días hábiles de trabajo programado al corte que aún no se ejecutan (mín. 1 si la tarea está atrasada)
+    if (!t._sum) {
+      const dd = (t._EF ?? 0) - (t._ES ?? 0);
+      t._atraso = !t._late ? 0 : dd > 0 ? Math.max(1, Math.ceil((p - a) * dd - 1e-9)) : Math.max(1, C - t._ES);
+    }
   });
+  for (let i = T.length - 1; i >= 0; i--) { const t = T[i]; if (t._sum) t._atraso = Math.max(0, ...t._ch.map(k => k._atraso || 0)); }
   // --- estadísticas ---
   const L = T.filter(t => !t._sum && t.start);
   let w = 0, a = 0, pr = 0;
@@ -588,6 +594,7 @@ const COLS = [
   { k: 'prog', l: '% Prog.', w: 54, r: 1 },
   { k: 'tf', l: 'Holgura', w: 56, r: 1 },
   { k: 'estado', l: 'Estado', w: 100 },
+  { k: 'atraso', l: 'Atraso', w: 56, r: 1 },
   { k: 'var', l: 'Var. LB', w: 56, r: 1 },
 ];
 const gridTpl = COLS.map(c => c.w + 'px').join(' ');
@@ -620,6 +627,7 @@ function cellHtml(t, c) {
       const cls = t._late ? 'late' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
       return `<span class="est ${cls}">${t._est}</span>`;
     }
+    case 'atraso': return t._atraso > 0 ? `<span class="neg" title="Días hábiles de trabajo programado al corte que aún no se ejecutan">${t._atraso} d</span>` : '';
     case 'var': return t._var == null ? '' : `<span class="${t._var > 0 ? 'neg' : ''}">${t._var > 0 ? '+' : ''}${t._var} d</span>`;
   }
   return '';
@@ -1056,6 +1064,7 @@ const SORT_KEYS = {
   dur: { l: 'Duración', v: t => t.dur ?? null },
   avance: { l: '% Avance', v: t => +t.avance || 0 },
   tf: { l: 'Holgura', v: t => t._TF ?? null },
+  atraso: { l: 'Atraso (días)', v: t => t._atraso > 0 ? t._atraso : null },
 };
 /**
  * key: campo · dir: 1 asc / -1 desc · scope: 'all' | 'sel' · groups: también ordena los grupos (resúmenes) entre sí
