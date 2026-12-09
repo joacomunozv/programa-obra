@@ -574,7 +574,13 @@ function computeVisible() {
   if (active) {
     const keep = new Set();
     S.tasks.forEach(t => { if (match(t)) { keep.add(t); let p = t._par; while (p) { keep.add(p); p = p._par; } } });
-    vis = S.tasks.filter(t => keep.has(t));
+    const all = S.tasks.filter(t => keep.has(t));
+    S.visAll = all; vis = []; let hb = Infinity;
+    all.forEach(t => {            // con filtro activo también se pueden minimizar los grupos
+      if (t.nivel > hb) return;
+      hb = Infinity; vis.push(t);
+      if (t._sum && S.collapsed.has(t.uid)) hb = t.nivel;
+    });
   } else {
     vis = []; let hideBelow = Infinity;
     S.tasks.forEach(t => {
@@ -583,7 +589,7 @@ function computeVisible() {
       if (t._sum && S.collapsed.has(t.uid)) hideBelow = t.nivel;
     });
   }
-  S.vis = vis; S.filterActive = !!active;
+  S.vis = vis; if (!active) S.visAll = vis; S.filterActive = !!active;
 }
 
 /* =====================================================================
@@ -619,7 +625,7 @@ function cellHtml(t, c) {
     }
     case 'nombre': {
       const pad = (t.nivel - 1) * 14;
-      const car = t._sum ? `<span class="caret" data-tg="${t.uid}">${S.collapsed.has(t.uid) && !S.filterActive ? '▸' : '▾'}</span>` : '<span class="caret"></span>';
+      const car = t._sum ? `<span class="caret" data-tg="${t.uid}">${S.collapsed.has(t.uid) ? '▸' : '▾'}</span>` : '<span class="caret"></span>';
       return `<span style="padding-left:${pad}px">${car}${t.dur === 0 && !t._sum ? '◆ ' : ''}${esc(t.nombre)}</span>`;
     }
     case 'piso': return t._sum ? '' : (t.piso !== '' && t.piso != null ? esc(t.piso) : (t._piso ? `<span class="muted" title="Deducido del grupo">${esc(t._piso)}</span>` : ''));
@@ -811,7 +817,7 @@ function renderStatus() {
     <span>Corte <b>${fmtL(S.project.fecha_corte || todayIso())}</b></span><span>Avance real <b>${pct(s.real)}</b></span><span>Programado <b>${pct(s.prog)}</b></span>
     <span>Críticas <b>${s.crit}</b></span><span>Atrasadas <b style="color:${s.late ? 'var(--crit)' : ''}">${s.late}</b></span>
     ${s.unsch ? `<span>Sin programar <b>${s.unsch}</b></span>` : ''}${s.warn ? `<span style="color:var(--warn)">⚠ ${s.warn} advertencias</span>` : ''}
-    <span class="hide-m">${S.filterActive ? 'Filtro activo · ' + S.vis.filter(t => !t._sum).length + ' visibles' : ''}</span>` : '';
+    <span class="hide-m">${S.filterActive ? 'Filtro activo · ' + S.visAll.filter(t => !t._sum).length + ' visibles' : ''}</span>` : '';
 }
 function renderAll() {
   if (!S.project) return renderEmpty();
@@ -1374,7 +1380,7 @@ function renderView() {
   else if (S.view === 'avance') v.innerHTML = viewAvance();
   else if (S.view === 'cal') v.innerHTML = viewCal();
 }
-function leavesVisible() { const vis = new Set(S.vis); return S.tasks.filter(t => !t._sum && t.start && (S.filterActive ? vis.has(t) : true)); }
+function leavesVisible() { const vis = new Set(S.visAll || S.vis); return S.tasks.filter(t => !t._sum && t.start && (S.filterActive ? vis.has(t) : true)); }
 function lookData() {
   const weeks = +LS.get('po_lw_weeks', 3), group = LS.get('po_lw_group', 'sub');
   const C = dn(S.project.fecha_corte || todayIso()); const mon = C - (dowOf(C) + 6) % 7; const end = mon + weeks * 7 - 1;
