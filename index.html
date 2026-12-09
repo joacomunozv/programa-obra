@@ -555,7 +555,10 @@ function computeVisible() {
   const C = dn(S.project?.fecha_corte || todayIso()), C21 = C + 21;
   const match = t => {
     if (t._sum) return false;
-    if (f.text && !(String(t.nombre).toLowerCase().includes(f.text) || String(t.uid) === f.text || String(t.notas || '').toLowerCase().includes(f.text))) return false;
+    if (f.text) {
+      const enGrupo = () => { for (let p = t._par; p; p = p._par) if (String(p.nombre).toLowerCase().includes(f.text)) return true; return false; };
+      if (!(String(t.nombre).toLowerCase().includes(f.text) || String(t.uid) === f.text || String(t.notas || '').toLowerCase().includes(f.text) || enGrupo())) return false;
+    }
     if (f.piso && t._piso !== f.piso) return false;
     if (f.sub && (t.sub || '') !== f.sub) return false;
     switch (f.est) {
