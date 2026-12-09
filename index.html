@@ -398,6 +398,14 @@ function pisoFromName(s) {
 }
 const pisoCmp = (a, b) => { const na = a === '' ? NaN : +a, nb = b === '' ? NaN : +b; if (!isNaN(na) && !isNaN(nb)) return na - nb; if (!isNaN(na)) return -1; if (!isNaN(nb)) return 1; return String(a).localeCompare(String(b), 'es'); };
 /** Grupo para look-ahead por piso: "Piso X" o, si no hay piso, el nombre del grupo padre. */
+/** Contexto de la tarea: grupos padre que la identifican (p. ej. "Escotilla Ascensor › TRAMO 4 (PISO 3 - PISO 5)"). Omite los "Piso X" (ya hay columna Piso) y el proyecto raíz único. */
+function ctxPath(t) {
+  const a = []; for (let p = t._par; p; p = p._par) a.unshift(p);
+  const i = a.findIndex(p => /^(piso|subterr[aá]neo)\b/i.test((p.nombre || '').trim()));
+  let r = i >= 0 ? a.slice(i + 1) : a;
+  if (i < 0 && a.length && S.tasks.filter(x => x.nivel === 1 && x._sum).length === 1) r = a.slice(1);
+  return r.map(p => (p.nombre || '').trim()).filter(Boolean).join(' › ');
+}
 const pisoGroup = t => t._piso !== '' ? 'Piso ' + t._piso : (t._par ? t._par.nombre : 'Sin piso');
 
 function schedule() {
@@ -1392,7 +1400,7 @@ function viewLook() {
     h += `<tr class="g"><td colspan="${8 + days.length}">${esc(k)} (${groups[k].length})</td></tr>`;
     groups[k].forEach(t => {
       const s = dn(t.start), e = dn(t.finish);
-      h += `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${t._crit ? '<b style="color:var(--crit)">● </b>' : ''}${esc(t.nombre)}${group === 'piso' && t.sub ? ' <span class="muted">· ' + esc(t.sub) + '</span>' : ''}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td>
+      h += `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px;line-height:1.2">${esc(ctxPath(t))}</div>` : ''}${t._crit ? '<b style="color:var(--crit)">● </b>' : ''}${esc(t.nombre)}${group === 'piso' && t.sub ? ' <span class="muted">· ' + esc(t.sub) + '</span>' : ''}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td>
       <td>${cellHtml(t, { k: 'estado' })}</td>${days.map(d => `<td style="padding:4px 1px"><div style="height:12px;${d >= s && d <= e ? `background:${t._crit ? 'var(--crit)' : 'var(--bar)'};` : ''}"></div></td>`).join('')}</tr>`;
     });
   });
@@ -1402,7 +1410,7 @@ function copyLookText() {
   const { weeks, mon, end, groups } = lookData();
   let s = `*${S.project.nombre} — Look-ahead ${weeks} semanas*\n${fmtL(isoOf(mon))} al ${fmtL(isoOf(end))}\n`;
   Object.keys(groups).sort().forEach(k => {
-    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late ? ' ⚠️ ' + t._est : ''}`).join('\n') + '\n';
+    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late ? ' ⚠️ ' + t._est : ''}`).join('\n') + '\n';
   });
   navigator.clipboard.writeText(s).then(() => toast('Copiado al portapapeles'), () => { prompt('Copia el texto:', s); });
 }
@@ -1459,7 +1467,7 @@ function viewAvance() {
     <div class="kpi"><div class="v">${s.crit}</div><div class="l">Tareas críticas</div></div></div>
   <div class="card"><h3>Curva S</h3><span class="lgd"><i style="background:var(--bar)"></i>Programa actual</span>${fB ? '<span class="lgd"><i style="background:var(--base)"></i>Línea base</span>' : '<span class="lgd muted">(guarda una línea base para comparar)</span>'}<span class="lgd"><i style="background:var(--accent);width:8px;border-radius:50%"></i>Avance real al corte</span>${svg}</div>
   <div class="card"><h3>Atrasadas al corte (${s.late})</h3><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th></tr>
-  ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td></tr>`).join('')}</table></div>`;
+  ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td></tr>`).join('')}</table></div>`;
 }
 function viewCal() {
   const p = S.project;
