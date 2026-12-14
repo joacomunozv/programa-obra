@@ -223,7 +223,7 @@ function calc1(t) {
     const d = EF - ES;
     p = d > 0 ? clamp((C - ES) / d, 0, 1) : (C >= ES ? 1 : 0);
     atr = d > 0 ? Math.max(0, p - a) * d : (a < 0.999 ? Math.max(0, C - ES) : 0);
-    t._sched = true;
+    t._sched = true; t._w = Math.max(1, d);
   } else t._sched = false;
   t._prog = p;
   if (!t._sched) t._est = 'Sin programar';
@@ -433,7 +433,7 @@ function renderHead() {
 function renderSum() {
   const el = $('#sum'); if (!el || !S.project) return;
   const L = lists(), act = L.base;
-  let w = 0, a = 0, p = 0; act.forEach(t => { w += 1; a += t.avance; p += t._prog; });
+  let w = 0, a = 0, p = 0; act.forEach(t => { const k = t._w || 1; w += k; a += k * t.avance; p += k * t._prog; });
   el.innerHTML = `<div><small>Atrasadas</small><b style="color:var(--crit)">${L.late.length}</b></div><div><small>Avance real</small><b>${w ? Math.round(a / w * 100) : 0}%</b></div><div><small>Programado</small><b>${w ? Math.round(p / w * 100) : 0}%</b></div>`;
   ['late', 'week', 'next'].forEach(k => { const b = document.querySelector(`.tabs [data-t="${k}"] small`); if (b) b.textContent = L[k].length; });
 }
