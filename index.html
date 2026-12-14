@@ -115,6 +115,7 @@ button{cursor:pointer}
 .bar.sum{height:7px;background:var(--sum);border-radius:0;cursor:default}
 .bar.sum:before,.bar.sum:after{content:"";position:absolute;bottom:-5px;border:5px solid transparent;border-top:5px solid var(--sum)}
 .bar.sum:before{left:-5px}.bar.sum:after{right:-5px}
+.pv{position:absolute;height:18px;border:1.5px dashed var(--warn);border-radius:4px;background:color-mix(in srgb,var(--warn) 14%,transparent);z-index:2;pointer-events:auto}
 .bar.ms{width:13px!important;height:13px;background:var(--sum);transform:rotate(45deg);border-radius:2px}
 .bar.ms.crit{background:var(--crit)}
 .bl{position:absolute;height:4px;background:var(--base);border-radius:2px}
@@ -408,6 +409,10 @@ function ctxPath(t) {
   if (i < 0 && a.length && S.tasks.filter(x => x.nivel === 1 && x._sum).length === 1) r = a.slice(1);
   return r.map(p => (p.nombre || '').trim()).filter(Boolean).join(' › ');
 }
+/** Días hábiles que faltan: duración × (1 − avance), redondeado hacia arriba (mín. 1 si no está terminada). */
+const remDias = t => { const d = Math.max(0, Math.round(+t.dur || 0)), a = +t.avance || 0; return a >= 0.999 ? 0 : d > 0 ? Math.max(1, Math.ceil(d * (1 - a) - 1e-9)) : 0; };
+/** Término provisorio: desde el inicio provisorio, la duración restante en días hábiles. */
+function fpFin(t) { if (!t.fp || (+t.avance || 0) >= 0.999 || t.dur == null || t.dur === '') return ''; const i = Cal.ci(dn(t.fp)), r = remDias(t); return Cal.iso(r > 0 ? i + r - 1 : i); }
 const pisoGroup = t => t._piso !== '' ? 'Piso ' + t._piso : (t._par ? t._par.nombre : 'Sin piso');
 
 function schedule() {
@@ -536,6 +541,8 @@ function schedule() {
       t._atraso = Math.round(x * 10) / 10;
     }
   });
+  // fecha provisoria = inicio provisorio de la faena atrasada → término provisorio = inicio + duración restante (días hábiles)
+  T.forEach(t => { t._fpf = ''; t._fpVar = null; if (t._sum || !t.fp) return; const r = fpFin(t); if (!r) return; t._fpf = r; if (t.finish) t._fpVar = Cal.fi(dn(r)) - Cal.fi(dn(t.finish)); });
   T.forEach(t => { if (t._sum) t._atraso = t.start ? Math.round(Math.max(0, (t._prog || 0) - (+t.avance || 0)) * (t.dur || 0) * 10) / 10 : 0; });
   // --- estadísticas ---
   const L = T.filter(t => !t._sum && t.start);
@@ -615,7 +622,8 @@ const COLS = [
   { k: 'tf', l: 'Holgura', w: 56, r: 1 },
   { k: 'estado', l: 'Estado', w: 100 },
   { k: 'atraso', l: 'Atraso', w: 56, r: 1 },
-  { k: 'fp', l: 'F. provisoria', w: 96, f: 'fp' },
+  { k: 'fp', l: 'Inicio prov.', w: 96, f: 'fp' },
+  { k: 'fpf', l: 'Término prov.', w: 92, r: 1 },
   { k: 'var', l: 'Var. LB', w: 56, r: 1 },
 ];
 const gridTpl = COLS.map(c => c.w + 'px').join(' ');
@@ -652,6 +660,10 @@ function cellHtml(t, c) {
       if (t._sum) return '';
       if (t.fp) { const venc = (+t.avance || 0) < 0.999 && dn(t.fp) < dn(S.project.fecha_corte || todayIso()); return `<span class="${venc ? 'neg' : ''}" title="${venc ? 'Fecha provisoria vencida' : 'Fecha provisoria para levantar la faena'}">${fmt(t.fp)}</span>`; }
       return t._late ? '<span class="muted" title="Faena atrasada: ingresa una fecha provisoria">—</span>' : '';
+    }
+    case 'fpf': {
+      if (t._sum || !t._fpf) return '';
+      const v = t._fpVar; return `<span title="Inicio provisorio + ${remDias(t)} días hábiles restantes${v != null ? ` · ${v > 0 ? '+' : ''}${v} d háb. vs fin programado` : ''}">${fmt(t._fpf)}${v > 0 ? ` <small class="neg">+${v}</small>` : ''}</span>`;
     }
     case 'atraso': return t._atraso > 0 ? `<span class="neg" title="Duración × (% programado al corte − % avance), en días con decimales">${String(t._atraso).replace('.', ',')} d</span>` : '';
     case 'var': return t._var == null ? '' : `<span class="${t._var > 0 ? 'neg' : ''}">${t._var > 0 ? '+' : ''}${t._var} d</span>`;
@@ -779,7 +791,9 @@ function renderGantt() {
     } else {
       const w = Math.max(3, (e - s + 1) * ppd);
       bars += `<div class="bar ${crit}" data-u="${t.uid}" title="${tip}" style="left:${x(s)}px;width:${w}px;top:${y + 6}px"><div class="pg" style="width:${(+t.avance || 0) * 100}%"></div><div class="rs"></div><div class="lk"></div></div>`;
-      if (t.sub) bars += `<div class="blbl" style="left:${x(s) + w + 14}px;top:${y + 5}px">${esc(t.sub)}</div>`;
+      let xe = x(s) + w;
+      if (t._fpf) { const ps = dn(t.fp), pe = dn(t._fpf); bars += `<div class="pv" title="${esc(`Provisorio: ${fmtL(t.fp)} → ${fmtL(t._fpf)} (${remDias(t)} d háb. restantes)`)}" style="left:${x(ps)}px;width:${Math.max(3, (pe - ps + 1) * ppd)}px;top:${y + 4}px"></div>`; xe = Math.max(xe, x(pe) + ppd); }
+      if (t.sub) bars += `<div class="blbl" style="left:${xe + 14}px;top:${y + 5}px">${esc(t.sub)}</div>`;
     }
   });
   // ---- flechas ----
@@ -1091,7 +1105,8 @@ const SORT_KEYS = {
   dur: { l: 'Duración', v: t => t.dur ?? null },
   avance: { l: '% Avance', v: t => +t.avance || 0 },
   tf: { l: 'Holgura', v: t => t._TF ?? null },
-  fp: { l: 'Fecha provisoria', v: t => t.fp ? dn(t.fp) : null },
+  fp: { l: 'Inicio provisorio', v: t => t.fp ? dn(t.fp) : null },
+  fpf: { l: 'Término provisorio', v: t => t._fpf ? dn(t._fpf) : null },
   atraso: { l: 'Atraso (días)', v: t => t._atraso > 0 ? t._atraso : null },
 };
 /**
@@ -1272,6 +1287,8 @@ function renderDrawer() {
       <div class="f"><label>% Avance real</label><input class="inp" id="dAv" type="number" min="0" max="100" value="${Math.round((+t.avance || 0) * 100)}"></div></div>
     <div class="f2"><div class="f"><label>Restricción</label><select class="inp" id="dCt">${Object.entries(CT).map(([k, v]) => `<option value="${k}" ${t.ct === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="f"><label>Fecha restricción</label><input class="inp" id="dCd" type="date" value="${t.cd || ''}"></div></div>
+    <div class="f2"><div class="f"><label>Inicio provisorio (faena atrasada)</label><input class="inp" id="dFp" type="date" value="${t.fp || ''}"></div>
+      <div class="f"><label>Término provisorio (calculado)</label><input class="inp" disabled value="${t._fpf ? fmtL(t._fpf) + ' · ' + remDias(t) + ' d háb. restantes' : '—'}"></div></div>
     <div class="f"><label>Predecesoras (ej: 12;15CC+2d;20FF-1)</label><input class="inp" id="dPred" value="${esc(predsText(t.preds))}"></div>
     <div class="small muted" style="margin:-4px 0 10px">${(t.preds || []).map(p => { const q = S.byUid.get(p.u); return `${p.u} ${LT_ES[p.t]}${p.l ? (p.l > 0 ? '+' : '') + p.l + 'd' : ''} · ${esc(q?.nombre || '¿?')}${q && q._piso ? ' (P' + esc(q._piso) + ')' : ''}`; }).join('<br>') || 'Sin predecesoras'}</div>
     <div class="f"><label>Sucesoras</label><div class="small">${succ.map(s => `${s.uid} · ${esc(s.nombre)}${s._piso ? ' (P' + esc(s._piso) + ')' : ''}`).join('<br>') || '<span class="muted">—</span>'}</div></div>
@@ -1295,7 +1312,7 @@ function applyDrawer(uid) {
     ok = setField(t, 'dur', v('dDur')) && ok; ok = setField(t, 'avance', v('dAv') || 0) && ok;
     t.ct = v('dCt'); t.cd = t.ct === 'ASAP' ? '' : anyToIso(v('dCd'));
     if (t.ct !== 'ASAP' && !t.cd) { toast('La restricción requiere fecha'); t.ct = 'ASAP'; }
-    ok = setField(t, 'preds', v('dPred')) && ok; t.notas = v('dNotas');
+    ok = setField(t, 'preds', v('dPred')) && ok; t.notas = v('dNotas'); ok = setField(t, 'fp', v('dFp') || '') !== false && ok;
   }
   markDirty(); recalc(); if (ok) toast('Tarea actualizada');
 }
@@ -1441,13 +1458,13 @@ function viewLook() {
     <select class="inp" onchange="LS.set('po_lw_group',this.value);renderView()"><option value="sub" ${group === 'sub' ? 'selected' : ''}>Agrupar por subcontrato</option><option value="piso" ${group === 'piso' ? 'selected' : ''}>Agrupar por piso</option></select>
     <span style="flex:1"></span><button class="btn" onclick="copyLookText()">Copiar para WhatsApp</button><button class="btn" onclick="window.print()">Imprimir / PDF</button></div>
   <div class="card"><h3>${esc(S.project.nombre)} — Programa ${weeks} semanas (corte ${fmtL(S.project.fecha_corte || todayIso())}) · ${rows.length} actividades</h3>
-  <div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th><th>Atraso</th><th>F. provisoria</th>${days.map(d => `<th style="text-align:center;padding:6px 1px;min-width:18px">${'DLMXJVS'[dowOf(d)]}<br>${isoOf(d).slice(8)}</th>`).join('')}</tr>`;
+  <div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th><th>Atraso</th><th>Inicio prov.</th><th>Término prov.</th>${days.map(d => `<th style="text-align:center;padding:6px 1px;min-width:18px">${'DLMXJVS'[dowOf(d)]}<br>${isoOf(d).slice(8)}</th>`).join('')}</tr>`;
   keys.forEach(k => {
-    h += `<tr class="g"><td colspan="${10 + days.length}">${esc(k)} (${groups[k].length})</td></tr>`;
+    h += `<tr class="g"><td colspan="${11 + days.length}">${esc(k)} (${groups[k].length})</td></tr>`;
     groups[k].forEach(t => {
       const s = dn(t.start), e = dn(t.finish);
       h += `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px;line-height:1.2">${esc(ctxPath(t))}</div>` : ''}${t._crit ? '<b style="color:var(--crit)">● </b>' : ''}${esc(t.nombre)}${group === 'piso' && t.sub ? ' <span class="muted">· ' + esc(t.sub) + '</span>' : ''}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${lookInp(t, 'avance')}</td><td>${pct(t._prog)}</td>
-      <td>${cellHtml(t, { k: 'estado' })}</td><td>${cellHtml(t, { k: 'atraso' })}</td><td>${lookInp(t, 'fp')}</td>${days.map(d => `<td style="padding:4px 1px"><div style="height:12px;${d >= s && d <= e ? `background:${t._crit ? 'var(--crit)' : 'var(--bar)'};` : ''}"></div></td>`).join('')}</tr>`;
+      <td>${cellHtml(t, { k: 'estado' })}</td><td>${cellHtml(t, { k: 'atraso' })}</td><td>${lookInp(t, 'fp')}</td><td>${cellHtml(t, { k: 'fpf' })}</td>${days.map(d => `<td style="padding:4px 1px"><div style="height:12px;${d >= s && d <= e ? `background:${t._crit ? 'var(--crit)' : 'var(--bar)'};` : ''}"></div></td>`).join('')}</tr>`;
     });
   });
   return h + '</table></div><p class="small muted">● = ruta crítica. Incluye actividades atrasadas aunque su fin sea anterior a la semana actual.</p></div>';
@@ -1456,7 +1473,7 @@ function copyLookText() {
   const { weeks, mon, end, groups } = lookData();
   let s = `*${S.project.nombre} — Look-ahead ${weeks} semanas*\n${fmtL(isoOf(mon))} al ${fmtL(isoOf(end))}\n`;
   Object.keys(groups).sort().forEach(k => {
-    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late ? ' ⚠️ ' + t._est + (t.fp ? ' · prov. ' + fmt(t.fp) : '') : ''}`).join('\n') + '\n';
+    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late ? ' ⚠️ ' + t._est + (t.fp ? ' · prov. ' + fmt(t.fp) + (t._fpf ? ' → ' + fmt(t._fpf) : '') : '') : ''}`).join('\n') + '\n';
   });
   navigator.clipboard.writeText(s).then(() => toast('Copiado al portapapeles'), () => { prompt('Copia el texto:', s); });
 }
@@ -1488,6 +1505,57 @@ function curve(useBase) {
   const W = items.reduce((a, i) => a + i.w, 0);
   return d => { const C = Cal.fi(d) + 1; let v = 0; items.forEach(i => { v += i.w * clamp((C - i.s) / Math.max(1, i.e - i.s), 0, 1); }); return v / W; };
 }
+/** Simulación: ¿qué pasa si las faenas con inicio provisorio parten ese día con su duración restante? Corre el CPM sobre una copia y compara con el programa vigente. */
+function simFp() {
+  const F = S.tasks.filter(t => !t._sum && t.fp && t._fpf);
+  if (!F.length) return null;
+  const base = new Map(S.tasks.map(t => [t.uid, { finish: t.finish, crit: t._crit }]));
+  const saved = { tasks: S.tasks, byUid: S.byUid, stats: S.stats };
+  const clone = S.tasks.map(t => { const c = {}; Object.keys(t).forEach(k => { if (k[0] !== '_') c[k] = t[k]; }); c.preds = (t.preds || []).map(p => Object.assign({}, p)); return c; });
+  const cu = new Map(clone.map(c => [c.uid, c]));
+  F.forEach(t => { const c = cu.get(t.uid); c.dur = remDias(t); c.ct = 'SNET'; c.cd = t.fp; });
+  let out;
+  try {
+    S.tasks = clone; schedule();
+    const sim = S.stats;
+    const wd = (a, b) => Cal.fi(dn(a)) - Cal.fi(dn(b));
+    // sucesoras (a nivel de actividades) para atribuir cada desplazamiento a su faena de origen
+    const succ = new Map(); saved.tasks.forEach(t => { if (t._sum) return; (t.preds || []).forEach(p => { if (!succ.has(p.u)) succ.set(p.u, []); succ.get(p.u).push(t.uid); }); });
+    const fpSet = new Set(F.map(t => t.uid)), origin = new Map();
+    F.forEach(t => { const seen = new Set([t.uid]), q = [t.uid]; while (q.length) { const u = q.shift(); (succ.get(u) || []).forEach(v => { if (seen.has(v)) return; seen.add(v); q.push(v); if (!origin.has(v)) origin.set(v, []); origin.get(v).push(t.uid); }); } });
+    const moved = clone.filter(c => !c._sum && c.start && !fpSet.has(c.uid) && (+c.avance || 0) < 0.999 && base.get(c.uid)?.finish)
+      .map(c => ({ uid: c.uid, d: wd(c.finish, base.get(c.uid).finish), fin: c.finish, crit: c._crit })).filter(m => m.d > 0).sort((a, b) => b.d - a.d);
+    const per = F.map(t => {
+      const c = cu.get(t.uid); const own = t._fpVar ?? 0;
+      const desc = moved.filter(m => (origin.get(m.uid) || []).includes(t.uid));
+      return { t, own, start: c.start, fin: c.finish, crit: c._crit, n: desc.length, max: desc.reduce((a, m) => Math.max(a, m.d), 0) };
+    }).sort((a, b) => (b.crit - a.crit) || (b.max - a.max) || (b.own - a.own));
+    out = { finBase: saved.stats.finish, finSim: sim.finish, dEnd: wd(sim.finish, saved.stats.finish), moved, per, origin, hitos: moved.filter(m => +saved.byUid.get(m.uid).dur === 0) };
+  } finally { S.tasks = saved.tasks; S.byUid = saved.byUid; S.stats = saved.stats; Cal.build(S.feriados, S.project?.config?.sat); }
+  return out;
+}
+function viewFpImpact() {
+  const sinFp = S.tasks.filter(t => !t._sum && t._late && !t.fp).length;
+  const r = simFp();
+  if (!r) return `<div class="card"><h3>Impacto de fechas provisorias</h3><p class="small muted">Ninguna faena tiene inicio provisorio. Ingrésalo en la columna "Inicio prov." del Gantt, en el look-ahead o desde el celular para ver aquí cómo mueve el programa.${sinFp ? ` Hay <b>${sinFp}</b> faenas atrasadas sin fecha provisoria.` : ''}</p></div>`;
+  const by = S.byUid, nm = u => { const t = by.get(u); return t ? `${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}` : u; };
+  const dTxt = d => d > 0 ? `<b class="neg">+${d}</b>` : d < 0 ? `<b style="color:var(--ok)">${d}</b>` : '0';
+  const mv = r.moved.slice(0, 40);
+  return `<div class="card"><h3>Impacto de fechas provisorias (${r.per.length} faena${r.per.length > 1 ? 's' : ''})</h3>
+  <p class="small muted" style="margin-top:-4px">Simulación: cada faena con inicio provisorio parte ese día y ejecuta solo lo que le falta (duración × (1 − avance)); el resto del programa se recalcula con sus vínculos. El programa vigente no se modifica.</p>
+  <div class="kpis" style="margin:8px 0 12px">
+    <div class="kpi"><div class="v">${fmtL(r.finBase)}</div><div class="l">Término programa vigente</div></div>
+    <div class="kpi"><div class="v" style="color:${r.dEnd > 0 ? 'var(--crit)' : 'var(--ok)'}">${fmtL(r.finSim)}</div><div class="l">Término con fechas provisorias</div></div>
+    <div class="kpi"><div class="v" style="color:${r.dEnd > 0 ? 'var(--crit)' : ''}">${r.dEnd > 0 ? '+' : ''}${r.dEnd} d</div><div class="l">Efecto en el término (días háb.)</div></div>
+    <div class="kpi"><div class="v">${r.moved.length}</div><div class="l">Actividades desplazadas</div></div>
+    <div class="kpi"><div class="v" style="color:${r.hitos.length ? 'var(--crit)' : ''}">${r.hitos.length}</div><div class="l">Hitos desplazados</div></div>
+    <div class="kpi"><div class="v" style="color:${sinFp ? 'var(--warn)' : ''}">${sinFp}</div><div class="l">Atrasadas sin fecha provisoria</div></div></div>
+  <h4 style="margin:6px 0">Qué genera cada fecha provisoria</h4><div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Fin programado</th><th>Inicio prov.</th><th>Término prov.</th><th>Desfase propio (d háb.)</th><th>Arrastra</th><th>Máx. desplazamiento</th><th>Ruta crítica</th></tr>
+  ${r.per.map(x => `<tr><td>${x.t.uid}</td><td>${esc(x.t._piso)}</td><td>${nm(x.t.uid)}</td><td>${esc(x.t.sub)}</td><td>${fmt(x.t.finish)}</td><td>${fmt(x.t.fp)}${x.start && x.start > x.t.fp ? `<div class="small" style="color:var(--warn)">parte ${fmt(x.start)} por predecesoras</div>` : ''}</td><td>${fmt(x.fin)}</td><td>${dTxt(x.own)}</td><td>${x.n ? x.n + ' act.' : '—'}</td><td>${x.max ? dTxt(x.max) : '—'}</td><td>${x.crit ? (r.dEnd > 0 ? '<b class="neg">Sí — mueve el término</b>' : '<b>Sí</b>') : '—'}</td></tr>`).join('')}</table></div>
+  ${mv.length ? `<h4 style="margin:14px 0 6px">Actividades desplazadas${r.moved.length > mv.length ? ` (40 de ${r.moved.length})` : ''}</h4><div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Fin vigente</th><th>Fin con prov.</th><th>Desplazamiento (d háb.)</th><th>Originado por</th></tr>
+  ${mv.map(m => { const t = by.get(m.uid); return `<tr><td>${m.uid}</td><td>${esc(t._piso)}</td><td>${+t.dur === 0 ? '◆ ' : ''}${nm(m.uid)}</td><td>${esc(t.sub)}</td><td>${fmt(t.finish)}</td><td>${fmt(m.fin)}</td><td>${dTxt(m.d)}${m.crit ? ' <span class="neg small">crítica</span>' : ''}</td><td class="small">${(r.origin.get(m.uid) || []).slice(0, 3).map(u => `${u} · ${esc(by.get(u).nombre)}${by.get(u)._piso !== '' ? ' (P' + esc(by.get(u)._piso) + ')' : ''}`).join('<br>')}</td></tr>`; }).join('')}</table></div>` : '<p class="small muted">Las fechas provisorias no desplazan otras actividades (sus sucesoras tienen holgura suficiente o no tienen sucesoras).</p>'}
+  </div>`;
+}
 function viewAvance() {
   const s = S.stats; const fP = curve(false), fB = curve(true);
   const d0 = dn(s.start), d1 = dn(s.finish); if (!d0) return '<div class="card">Sin tareas programadas.</div>';
@@ -1512,8 +1580,9 @@ function viewAvance() {
     <div class="kpi"><div class="v" style="color:${s.late ? 'var(--crit)' : ''}">${s.late}</div><div class="l">Tareas atrasadas</div></div>
     <div class="kpi"><div class="v">${s.crit}</div><div class="l">Tareas críticas</div></div></div>
   <div class="card"><h3>Curva S</h3><span class="lgd"><i style="background:var(--bar)"></i>Programa actual</span>${fB ? '<span class="lgd"><i style="background:var(--base)"></i>Línea base</span>' : '<span class="lgd muted">(guarda una línea base para comparar)</span>'}<span class="lgd"><i style="background:var(--accent);width:8px;border-radius:50%"></i>Avance real al corte</span>${svg}</div>
-  <div class="card"><h3>Atrasadas al corte (${s.late})</h3><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th></tr>
-  ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td></tr>`).join('')}</table></div>`;
+  ${viewFpImpact()}
+  <div class="card"><h3>Atrasadas al corte (${s.late})</h3><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th><th>Inicio prov.</th><th>Término prov.</th></tr>
+  ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td><td>${t.fp ? fmt(t.fp) : '<span class="muted">—</span>'}</td><td>${cellHtml(t, { k: 'fpf' })}</td></tr>`).join('')}</table></div>`;
 }
 function viewCal() {
   const p = S.project;
@@ -1784,29 +1853,31 @@ async function openUsers() {
   const ago = d => d ? new Date(d).toLocaleDateString('es-CL') : '—';
   $('#modal .body').innerHTML = `
     <div class="card" style="margin-bottom:12px"><h3>Invitar persona</h3>
-      <div style="display:grid;grid-template-columns:1fr 1.4fr 120px;gap:8px">
+      <div style="display:grid;grid-template-columns:1fr 1.4fr 120px 120px;gap:8px">
         <input class="inp" id="nuNombre" placeholder="Nombre">
         <input class="inp" id="nuEmail" placeholder="correo@empresa.cl" type="email">
         <select class="inp" id="nuRol"><option value="editor">Editor</option><option value="terreno">Terreno (celular)</option><option value="lector">Solo lectura</option><option value="admin">Admin</option></select>
+        <select class="inp" id="nuVer" title="Qué app abre su link"><option value="pc">Versión PC</option><option value="movil">Versión celular</option></select>
       </div>
       <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="nuMail" checked> Enviar invitación por correo</label>
       <div style="margin-top:8px"><button class="btn pri" id="nuBtn">Crear acceso</button> <span id="nuMsg" class="small"></span></div>
     </div>
-    <div style="overflow:auto"><table class="t"><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th></th></tr>
+    <div style="overflow:auto"><table class="t"><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Versión</th><th>Estado</th><th>Último acceso</th><th></th></tr>
     ${users.map(u => `<tr data-e="${esc(u.email)}"><td>${esc(u.nombre)}</td><td class="small">${esc(u.email)}</td>
       <td><select class="inp" data-act="rol">${['lector', 'terreno', 'editor', 'admin'].map(r => `<option ${u.rol === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
+      <td><select class="inp" data-act="ver" title="Qué app abre su link (Link, WhatsApp y Correo usan esta versión)">${[['pc', 'PC'], ['movil', 'Celular']].map(([v, l]) => `<option value="${v}" ${(u.version || (u.rol === 'terreno' ? 'movil' : 'pc')) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       <td><button class="btn small" data-act="activo">${u.activo ? '<span class="ubadge">activo</span>' : '<span class="ubadge off">desactivado</span>'}</button></td>
       <td class="small">${ago(u.ultimo_acceso)}</td>
       <td style="white-space:nowrap"><button class="btn small" data-act="copy" data-link="${esc(u.link)}" title="Copiar link personal">Link</button>
-      <a class="btn small" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Hola ' + u.nombre + ', este es tu acceso personal al Programa de Obra: ' + u.link)}">WhatsApp</a>
+      <a class="btn small" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Hola ' + u.nombre + ', este es tu acceso personal al Programa de Obra' + (/\/movil\//.test(u.link) ? ' (app para el celular: ábrelo y agrégalo a tu pantalla de inicio)' : '') + ': ' + u.link)}">WhatsApp</a>
       <button class="btn small" data-act="mail" title="Reenviar correo">Correo</button>
       <button class="btn small dan" data-act="reset" title="Genera una llave nueva; el link anterior deja de funcionar">Renovar</button></td></tr>`).join('')}
     </table></div>
-    <p class="small muted">Lector: ve el programa, look-ahead y avances. Terreno: además da avances, fecha provisoria y notas desde la app del celular (/movil). Editor: además edita, importa y guarda. Admin: además gestiona usuarios y elimina programas. "Renovar" invalida el link anterior (úsalo si se filtró o la persona dejó la obra); "desactivado" corta el acceso de inmediato.</p>`;
+    <p class="small muted">Lector: ve el programa, look-ahead y avances. Terreno: además da avances, fecha provisoria y notas desde la app del celular (/movil). Editor: además edita, importa y guarda. Admin: además gestiona usuarios y elimina programas. "Versión" define qué app abre el link: PC (programa completo) o Celular (avances en terreno). "Renovar" invalida el link anterior (úsalo si se filtró o la persona dejó la obra); "desactivado" corta el acceso de inmediato.</p>`;
   $('#nuBtn').onclick = async () => {
     const b = $('#nuBtn'); b.disabled = true; $('#nuMsg').textContent = 'Creando…';
     try {
-      const j = await Store.call('createUser', { nombre: $('#nuNombre').value, email: $('#nuEmail').value, rol: $('#nuRol').value, enviar: $('#nuMail').checked });
+      const j = await Store.call('createUser', { nombre: $('#nuNombre').value, email: $('#nuEmail').value, rol: $('#nuRol').value, version: $('#nuVer').value, enviar: $('#nuMail').checked });
       toast(j.user.enviado ? 'Acceso creado y correo enviado' : 'Acceso creado');
       try { await navigator.clipboard.writeText(j.user.link); } catch (e) { }
       openUsers();
@@ -1816,7 +1887,8 @@ async function openUsers() {
     const email = el.closest('tr')?.dataset.e; if (!email) return;
     const run = async (action, extra, msg) => { try { const j = await Store.call(action, Object.assign({ email }, extra)); toast(msg); return j; } catch (e) { toast('Error: ' + e.message, 5000); } };
     const act = el.dataset.act;
-    if (act === 'rol') el.onchange = () => run('updateUser', { rol: el.value }, 'Rol actualizado');
+    if (act === 'rol') el.onchange = async () => { if (await run('updateUser', { rol: el.value }, 'Rol actualizado')) openUsers(); };
+    if (act === 'ver') el.onchange = async () => { if (await run('updateUser', { version: el.value }, el.value === 'movil' ? 'Su link ahora abre la versión celular' : 'Su link ahora abre la versión PC')) openUsers(); };
     if (act === 'activo') el.onclick = async () => { const on = el.textContent.includes('desactivado'); if (!on && !confirm('¿Cortar el acceso de ' + email + '?')) return; await run('updateUser', { activo: on }, on ? 'Acceso reactivado' : 'Acceso desactivado'); openUsers(); };
     if (act === 'copy') el.onclick = () => navigator.clipboard.writeText(el.dataset.link).then(() => toast('Link copiado'), () => prompt('Copia el link:', el.dataset.link));
     if (act === 'mail') el.onclick = () => run('sendInvite', {}, 'Invitación reenviada');
@@ -2034,13 +2106,13 @@ const safeName = s => String(s).replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, ''
 function exportJson() { download(safeName(S.project.nombre) + '.json', JSON.stringify({ project: S.project, tasks: S.tasks.map(taskToRow), feriados: S.feriados }, null, 1), 'application/json'); }
 function exportXlsx() {
   const serial = s => s ? dn(s) + 25569 : null;
-  const head = ['ID', 'EDT', 'Nombre', 'Piso', 'Subcontrato', 'Duración (d háb.)', 'Inicio', 'Fin', 'Predecesoras', 'Restricción', 'Fecha restricción', 'Avance real', 'Avance prog. al corte', 'Estado al corte', 'Holgura (d)', 'Crítica', 'LB inicio', 'LB fin', 'Var. fin vs LB (d)', 'Notas', 'Atraso (d)', 'Fecha provisoria'];
-  const aoa = [head].concat(S.tasks.map(t => [t.uid, t._wbs, '   '.repeat(t.nivel - 1) + t.nombre, t._sum ? '' : t._piso, t._sum ? '' : t.sub, t.dur ?? '', serial(t.start), serial(t.finish), predsText(t.preds), t._sum ? '' : CT[t.ct || 'ASAP'], serial(t.cd), +t.avance || 0, t._prog || 0, t._est, t._TF ?? '', t._crit ? 'Sí' : '', serial(t.bls), serial(t.blf), t._var ?? '', t.notas || '', t._sum ? '' : (t._atraso > 0 ? t._atraso : ''), serial(t.fp)]));
+  const head = ['ID', 'EDT', 'Nombre', 'Piso', 'Subcontrato', 'Duración (d háb.)', 'Inicio', 'Fin', 'Predecesoras', 'Restricción', 'Fecha restricción', 'Avance real', 'Avance prog. al corte', 'Estado al corte', 'Holgura (d)', 'Crítica', 'LB inicio', 'LB fin', 'Var. fin vs LB (d)', 'Notas', 'Atraso (d)', 'Inicio provisorio', 'Término provisorio'];
+  const aoa = [head].concat(S.tasks.map(t => [t.uid, t._wbs, '   '.repeat(t.nivel - 1) + t.nombre, t._sum ? '' : t._piso, t._sum ? '' : t.sub, t.dur ?? '', serial(t.start), serial(t.finish), predsText(t.preds), t._sum ? '' : CT[t.ct || 'ASAP'], serial(t.cd), +t.avance || 0, t._prog || 0, t._est, t._TF ?? '', t._crit ? 'Sí' : '', serial(t.bls), serial(t.blf), t._var ?? '', t.notas || '', t._sum ? '' : (t._atraso > 0 ? t._atraso : ''), serial(t.fp), serial(t._fpf)]));
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   const fmtCol = (ci, z) => { for (let r = 1; r < aoa.length; r++) { const a = XLSX.utils.encode_cell({ r, c: ci }); if (ws[a] && ws[a].t === 'n') ws[a].z = z; } };
-  [6, 7, 10, 16, 17, 21].forEach(c => fmtCol(c, 'dd-mm-yyyy')); [11, 12].forEach(c => fmtCol(c, '0%'));
-  ws['!cols'] = [6, 8, 45, 6, 12, 8, 11, 11, 14, 20, 11, 9, 9, 14, 8, 7, 11, 11, 8, 30, 10, 14].map(w => ({ wch: w }));
-  ws['!autofilter'] = { ref: 'A1:V' + aoa.length };
+  [6, 7, 10, 16, 17, 21, 22].forEach(c => fmtCol(c, 'dd-mm-yyyy')); [11, 12].forEach(c => fmtCol(c, '0%'));
+  ws['!cols'] = [6, 8, 45, 6, 12, 8, 11, 11, 14, 20, 11, 9, 9, 14, 8, 7, 11, 11, 8, 30, 10, 14, 14].map(w => ({ wch: w }));
+  ws['!autofilter'] = { ref: 'A1:W' + aoa.length };
   // hoja semanal estilo "PROGRAMA 2,0"
   const L = S.tasks.filter(t => !t._sum);
   const st = dn(S.stats.start) || dn(S.project.inicio), fi = dn(S.stats.finish) || st;
