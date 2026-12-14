@@ -1745,7 +1745,7 @@ function openCfg() {
    USUARIOS Y ACCESO (link personal #k=llave)
    ===================================================================== */
 const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbzRi4gO4PVkEjlEmM7BCtuvxgSUL7jms5yDB9FmIMxdbsWjiGGciCXzFLkrbeL36EVDXA/exec';
-const canEdit = () => S.rol !== 'lector';
+const canEdit = () => S.rol !== 'lector' && S.rol !== 'terreno';
 /** Si la URL trae #k=LLAVE (link de invitación), configura este equipo y limpia la URL. */
 function readInvite() {
   const h = new URLSearchParams(location.hash.slice(1)); const k = h.get('k');
@@ -1771,7 +1771,7 @@ async function whoAmI() {
 }
 function applyRole(rol) {
   S.rol = rol;
-  document.body.classList.toggle('ro', rol === 'lector');
+  document.body.classList.toggle('ro', rol === 'lector' || rol === 'terreno');
   document.body.classList.toggle('isadmin', rol === 'admin' && Store.remote());
   const w = $('#whoami');
   w.textContent = S.me ? `${S.me.nombre} · ${rol === 'lector' ? 'solo lectura' : rol}` : (Store.remote() ? '' : 'Modo local');
@@ -1787,14 +1787,14 @@ async function openUsers() {
       <div style="display:grid;grid-template-columns:1fr 1.4fr 120px;gap:8px">
         <input class="inp" id="nuNombre" placeholder="Nombre">
         <input class="inp" id="nuEmail" placeholder="correo@empresa.cl" type="email">
-        <select class="inp" id="nuRol"><option value="editor">Editor</option><option value="lector">Solo lectura</option><option value="admin">Admin</option></select>
+        <select class="inp" id="nuRol"><option value="editor">Editor</option><option value="terreno">Terreno (celular)</option><option value="lector">Solo lectura</option><option value="admin">Admin</option></select>
       </div>
       <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="nuMail" checked> Enviar invitación por correo</label>
       <div style="margin-top:8px"><button class="btn pri" id="nuBtn">Crear acceso</button> <span id="nuMsg" class="small"></span></div>
     </div>
     <div style="overflow:auto"><table class="t"><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th></th></tr>
     ${users.map(u => `<tr data-e="${esc(u.email)}"><td>${esc(u.nombre)}</td><td class="small">${esc(u.email)}</td>
-      <td><select class="inp" data-act="rol">${['lector', 'editor', 'admin'].map(r => `<option ${u.rol === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
+      <td><select class="inp" data-act="rol">${['lector', 'terreno', 'editor', 'admin'].map(r => `<option ${u.rol === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
       <td><button class="btn small" data-act="activo">${u.activo ? '<span class="ubadge">activo</span>' : '<span class="ubadge off">desactivado</span>'}</button></td>
       <td class="small">${ago(u.ultimo_acceso)}</td>
       <td style="white-space:nowrap"><button class="btn small" data-act="copy" data-link="${esc(u.link)}" title="Copiar link personal">Link</button>
@@ -1802,7 +1802,7 @@ async function openUsers() {
       <button class="btn small" data-act="mail" title="Reenviar correo">Correo</button>
       <button class="btn small dan" data-act="reset" title="Genera una llave nueva; el link anterior deja de funcionar">Renovar</button></td></tr>`).join('')}
     </table></div>
-    <p class="small muted">Lector: ve el programa, look-ahead y avances. Editor: además edita, importa y guarda. Admin: además gestiona usuarios y elimina programas. "Renovar" invalida el link anterior (úsalo si se filtró o la persona dejó la obra); "desactivado" corta el acceso de inmediato.</p>`;
+    <p class="small muted">Lector: ve el programa, look-ahead y avances. Terreno: además da avances, fecha provisoria y notas desde la app del celular (/movil). Editor: además edita, importa y guarda. Admin: además gestiona usuarios y elimina programas. "Renovar" invalida el link anterior (úsalo si se filtró o la persona dejó la obra); "desactivado" corta el acceso de inmediato.</p>`;
   $('#nuBtn').onclick = async () => {
     const b = $('#nuBtn'); b.disabled = true; $('#nuMsg').textContent = 'Creando…';
     try {
