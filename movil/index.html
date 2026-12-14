@@ -234,7 +234,11 @@ function calc1(t) {
   else t._est = 'Por iniciar';
   t._late = /Debió|Atrasada/.test(t._est);
   t._atraso = Math.round(atr * 10) / 10;
+  t._fpf = fpFin(t);
 }
+/** Inicio provisorio + duración restante (días hábiles) = término provisorio. */
+const remDias = t => { const d = Math.max(0, Math.round(+t.dur || 0)), a = +t.avance || 0; return a >= 0.999 ? 0 : d > 0 ? Math.max(1, Math.ceil(d * (1 - a) - 1e-9)) : 0; };
+function fpFin(t) { if (!t.fp || (+t.avance || 0) >= 0.999 || t.dur == null || t.dur === '') return ''; const i = Cal.ci(dn(t.fp)), r = remDias(t); return Cal.iso(r > 0 ? i + r - 1 : i); }
 
 /* ---------- Carga de datos (con caché local para abrir sin señal) ---------- */
 function saveCache() {
@@ -331,10 +335,10 @@ function setAvance(uid, pctv, quiet) {
 function setFp(uid, iso, quiet) {
   const t = S.byUid.get(uid); if (!t || !canEdit()) return;
   const from = t.fp || ''; iso = iso || ''; if (from === iso) return;
-  t.fp = iso; enqueue({ uid, fp: iso }); saveCacheSoon();
-  logEdit(t, iso ? 'fecha provisoria ' + fmt(iso) : 'fecha provisoria borrada');
+  t.fp = iso; t._fpf = fpFin(t); enqueue({ uid, fp: iso }); saveCacheSoon();
+  logEdit(t, iso ? 'reinicio provisorio ' + fmt(iso) + (t._fpf ? ' → término ' + fmt(t._fpf) : '') : 'fecha provisoria borrada');
   updateCard(uid);
-  if (!quiet) toast(iso ? 'Fecha provisoria: ' + fmt(iso) : 'Fecha provisoria borrada', () => setFp(uid, from, true));
+  if (!quiet) toast(iso ? 'Inicio prov. ' + fmt(iso) + (t._fpf ? ' → término ' + fmt(t._fpf) : '') : 'Fecha provisoria borrada', () => setFp(uid, from, true));
 }
 function addNota(uid, txt) {
   const t = S.byUid.get(uid); txt = (txt || '').replace(/\s+/g, ' ').trim(); if (!t || !txt || !canEdit()) return false;
@@ -375,7 +379,7 @@ function card(t) {
   const cls = t._late ? 'late' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
   const ctx = ctxPath(t);
   const venc = t.fp && t.avance < 0.999 && dn(t.fp) < dn(S.project.fecha_corte || todayIso());
-  const fpTxt = t.fp ? `<span class="${venc ? 'neg' : 'nums'}">Prov. ${fmt(t.fp)}${venc ? ' (vencida)' : ''}</span>` : (t._late ? '<span class="pill warn">Sin fecha prov.</span>' : '');
+  const fpTxt = t.fp ? `<span class="${venc ? 'neg' : 'nums'}">Prov. ${fmt(t.fp)}${t._fpf ? ' → ' + fmt(t._fpf) : ''}${venc ? ' (vencida)' : ''}</span>` : (t._late ? '<span class="pill warn">Sin fecha prov.</span>' : '');
   return `<article class="card ${cls} ${open ? 'open' : ''}" data-u="${t.uid}">
     <div class="hd" data-act="toggle">
       ${ctx ? `<div class="ctx">${esc(ctx)}</div>` : ''}
@@ -395,7 +399,7 @@ function detail(t) {
   return `<div class="det">
     ${ro ? '' : `<div><label>Avance real: <span class="big" id="sv${t.uid}">${a}%</span></label>
       <input type="range" min="0" max="100" step="5" value="${a}" data-act="slider" data-u="${t.uid}"></div>
-    <div><label>Fecha provisoria para levantar la faena</label>
+    <div><label>Inicio provisorio (cuándo se retoma la faena)${t._fpf ? ` · término prov. <b>${fmt(t._fpf)}</b> (${remDias(t)} d háb. restantes)` : ''}</label>
       <input type="date" value="${esc(t.fp || '')}" data-act="fp" data-u="${t.uid}">
       <div class="chips"><button data-act="fpq" data-d="${nw(1)}">Mañana</button><button data-act="fpq" data-d="${nw(3)}">+3 días háb.</button><button data-act="fpq" data-d="${nw(5)}">+1 semana</button>${t.fp ? '<button class="dan" data-act="fpq" data-d="">Borrar</button>' : ''}</div></div>
     <div><label>Agregar nota</label><textarea id="nt${t.uid}" placeholder="Ej.: falta material, esperando andamio…"></textarea>
