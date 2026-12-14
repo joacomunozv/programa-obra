@@ -58,6 +58,7 @@ button{cursor:pointer}
 .rb.on{background:var(--accent-soft);border-color:var(--accent2);color:var(--accent)}
 .rb svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .rb[disabled]{opacity:.4;pointer-events:none}
+.printonly{display:none}
 .inp{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:4px 8px;min-width:0}
 .inp:focus{outline:2px solid var(--sel-line);outline-offset:-1px}
 #tabs{display:flex;gap:2px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
@@ -192,6 +193,7 @@ body.isadmin .admin-only{display:inline-flex!important}
   .hide-m{display:none}
 }
 @media print{
+  .printonly{display:inline!important}
   #top,#ribbon,#tabs,#status,.noprint{display:none!important}
   body{overflow:visible;height:auto;background:#fff}
   #main,#view{overflow:visible;display:block}
@@ -613,6 +615,7 @@ const COLS = [
   { k: 'tf', l: 'Holgura', w: 56, r: 1 },
   { k: 'estado', l: 'Estado', w: 100 },
   { k: 'atraso', l: 'Atraso', w: 56, r: 1 },
+  { k: 'fp', l: 'F. provisoria', w: 96, f: 'fp' },
   { k: 'var', l: 'Var. LB', w: 56, r: 1 },
 ];
 const gridTpl = COLS.map(c => c.w + 'px').join(' ');
@@ -644,6 +647,11 @@ function cellHtml(t, c) {
       if (!t.start) return '<span class="est">Sin programar</span>';
       const cls = t._late ? 'late' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
       return `<span class="est ${cls}">${t._est}</span>`;
+    }
+    case 'fp': {
+      if (t._sum) return '';
+      if (t.fp) { const venc = (+t.avance || 0) < 0.999 && dn(t.fp) < dn(S.project.fecha_corte || todayIso()); return `<span class="${venc ? 'neg' : ''}" title="${venc ? 'Fecha provisoria vencida' : 'Fecha provisoria para levantar la faena'}">${fmt(t.fp)}</span>`; }
+      return t._late ? '<span class="muted" title="Faena atrasada: ingresa una fecha provisoria">—</span>' : '';
     }
     case 'atraso': return t._atraso > 0 ? `<span class="neg" title="Duración × (% programado al corte − % avance), en días con decimales">${String(t._atraso).replace('.', ',')} d</span>` : '';
     case 'var': return t._var == null ? '' : `<span class="${t._var > 0 ? 'neg' : ''}">${t._var > 0 ? '+' : ''}${t._var} d</span>`;
@@ -851,7 +859,7 @@ function renderEmpty() {
 /* =====================================================================
    HISTORIAL (deshacer / rehacer)
    ===================================================================== */
-const PERSIST = ['uid', 'nivel', 'nombre', 'piso', 'sub', 'dur', 'avance', 'preds', 'ct', 'cd', 'bls', 'blf', 'bld', 'notas', 'start', 'finish'];
+const PERSIST = ['uid', 'nivel', 'nombre', 'piso', 'sub', 'dur', 'avance', 'preds', 'ct', 'cd', 'bls', 'blf', 'bld', 'notas', 'fp', 'start', 'finish'];
 const clean = t => { const o = {}; PERSIST.forEach(k => { o[k] = t[k]; }); return o; };
 const snapshot = () => JSON.stringify({ tasks: S.tasks.map(clean), project: S.project });
 function snap(keepSort) { if (!keepSort) S.sortK = null; if (!canEdit()) { toast('Tu acceso es de solo lectura'); throw new Error('RO'); } S.undo.push(snapshot()); if (S.undo.length > 60) S.undo.shift(); S.redo = []; }
@@ -878,7 +886,7 @@ const isTyping = () => { const a = document.activeElement; return !!a && /^(INPU
    Regla por campo: si solo cambió uno, gana ese cambio; si ambos cambiaron
    el mismo campo de la misma tarea, gana el mío y se informa.
    ===================================================================== */
-const MF = ['nivel', 'nombre', 'piso', 'sub', 'dur', 'avance', 'preds', 'ct', 'cd', 'bls', 'blf', 'bld', 'notas'];
+const MF = ['nivel', 'nombre', 'piso', 'sub', 'dur', 'avance', 'preds', 'ct', 'cd', 'bls', 'blf', 'bld', 'notas', 'fp'];
 const PF = ['nombre', 'inicio', 'fecha_corte', 'config'];
 const fv = (t, f) => f === 'preds' ? JSON.stringify((t.preds || []).map(p => [p.u, p.t, p.l || 0])) : f === 'config' ? JSON.stringify(t.config || {}) : String(t[f] ?? '');
 const cloneT = t => { const o = clean(t); o.preds = (t.preds || []).map(p => Object.assign({}, p)); return o; };
@@ -1010,6 +1018,7 @@ function setField(t, f, v) {
     }
     case 'ct': t.ct = v; if (v === 'ASAP') t.cd = ''; break;
     case 'cd': t.cd = anyToIso(v); break;
+    case 'fp': { if (v === '' || v == null) { t.fp = ''; break; } const s = anyToIso(v); if (!s) { toast('Fecha no válida'); return false; } t.fp = s; break; }
   }
   return true;
 }
@@ -1082,6 +1091,7 @@ const SORT_KEYS = {
   dur: { l: 'Duración', v: t => t.dur ?? null },
   avance: { l: '% Avance', v: t => +t.avance || 0 },
   tf: { l: 'Holgura', v: t => t._TF ?? null },
+  fp: { l: 'Fecha provisoria', v: t => t.fp ? dn(t.fp) : null },
   atraso: { l: 'Atraso (días)', v: t => t._atraso > 0 ? t._atraso : null },
 };
 /**
@@ -1201,7 +1211,7 @@ function startEdit(uid, k) {
     case 'avance': val = Math.round((+t.avance || 0) * 100); break;
     default: val = t[col.f] ?? '';
   }
-  const type = (col.f === 'start' || col.f === 'finish') ? 'date' : col.f === 'avance' ? 'number' : 'text';
+  const type = (col.f === 'start' || col.f === 'finish' || col.f === 'fp') ? 'date' : col.f === 'avance' ? 'number' : 'text';
   const list = col.f === 'sub' ? ' list="dlSubs"' : '';
   cell.innerHTML = `<input type="${type}" value="${esc(val)}"${list}${type === 'number' ? ' min="0" max="100"' : ''}>`;
   if (col.f === 'sub') { let dl = $('#dlSubs'); if (!dl) { dl = document.createElement('datalist'); dl.id = 'dlSubs'; document.body.appendChild(dl); } dl.innerHTML = [...new Set(S.tasks.map(x => x.sub).filter(Boolean))].map(s => `<option value="${esc(s)}">`).join(''); }
@@ -1393,6 +1403,33 @@ function lookData() {
   rows.sort((a, b) => a.start.localeCompare(b.start) || pisoCmp(a._piso, b._piso)).forEach(t => { (groups[key(t)] = groups[key(t)] || []).push(t); });
   return { weeks, group, mon, end, groups, rows };
 }
+/** Celdas editables dentro del look-ahead: % Real y fecha provisoria (la pantalla imprime el valor como texto). */
+function lookInp(t, f) {
+  const txt = f === 'avance' ? pct(t.avance) : (t.fp ? fmt(t.fp) : '');
+  if (!canEdit()) return txt;
+  const inp = f === 'avance'
+    ? `<input class="inp lk noprint" type="number" min="0" max="100" step="5" data-lk="avance" data-u="${t.uid}" value="${Math.round((+t.avance || 0) * 100)}" style="width:58px" title="% de avance real (Enter para guardar y bajar a la siguiente)">`
+    : `<input class="inp lk noprint" type="date" data-lk="fp" data-u="${t.uid}" value="${esc(t.fp || '')}" style="width:128px;${t._late && !t.fp ? 'border-color:var(--crit)' : ''}" title="Fecha provisoria para levantar la faena atrasada">`;
+  return inp + `<span class="printonly">${txt}</span>`;
+}
+function lookEdit(el) {
+  const f = el.dataset.lk, uid = +el.dataset.u, t = S.byUid.get(uid); if (!t) return;
+  const cur = f === 'avance' ? String(Math.round((+t.avance || 0) * 100)) : (t.fp || '');
+  if (String(el.value) === cur) return;
+  const sc = { y: window.scrollY, v: $('#view').scrollTop };
+  try { snap(); } catch (e) { renderView(); return; }
+  if (setField(t, f, el.value)) { markDirty(); recalc(); } else { S.undo.pop(); renderView(); }
+  window.scrollTo(0, sc.y); $('#view').scrollTop = sc.v;
+}
+function lookFocus() { const w = window._lkf; window._lkf = null; if (!w) return; const el = document.querySelector(`#view input[data-lk="${w.f}"][data-u="${w.u}"]`); if (el) { el.focus(); if (el.select) el.select(); } }
+document.addEventListener('change', e => { if (e.target.classList && e.target.classList.contains('lk')) lookEdit(e.target); });
+document.addEventListener('keydown', e => {
+  const el = e.target; if (!el.classList || !el.classList.contains('lk') || e.key !== 'Enter') return;
+  e.preventDefault();
+  const all = [...document.querySelectorAll(`#view input[data-lk="${el.dataset.lk}"]`)]; const nx = all[all.indexOf(el) + 1];
+  window._lkf = nx ? { f: el.dataset.lk, u: nx.dataset.u } : null;
+  el.blur(); setTimeout(lookFocus, 30);
+});
 function viewLook() {
   const { weeks, group, mon, end, groups, rows } = lookData();
   const days = []; for (let d = mon; d <= end; d++) if (Cal.isWork(d)) days.push(d);
@@ -1404,13 +1441,13 @@ function viewLook() {
     <select class="inp" onchange="LS.set('po_lw_group',this.value);renderView()"><option value="sub" ${group === 'sub' ? 'selected' : ''}>Agrupar por subcontrato</option><option value="piso" ${group === 'piso' ? 'selected' : ''}>Agrupar por piso</option></select>
     <span style="flex:1"></span><button class="btn" onclick="copyLookText()">Copiar para WhatsApp</button><button class="btn" onclick="window.print()">Imprimir / PDF</button></div>
   <div class="card"><h3>${esc(S.project.nombre)} — Programa ${weeks} semanas (corte ${fmtL(S.project.fecha_corte || todayIso())}) · ${rows.length} actividades</h3>
-  <div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th>${days.map(d => `<th style="text-align:center;padding:6px 1px;min-width:18px">${'DLMXJVS'[dowOf(d)]}<br>${isoOf(d).slice(8)}</th>`).join('')}</tr>`;
+  <div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th><th>Atraso</th><th>F. provisoria</th>${days.map(d => `<th style="text-align:center;padding:6px 1px;min-width:18px">${'DLMXJVS'[dowOf(d)]}<br>${isoOf(d).slice(8)}</th>`).join('')}</tr>`;
   keys.forEach(k => {
-    h += `<tr class="g"><td colspan="${8 + days.length}">${esc(k)} (${groups[k].length})</td></tr>`;
+    h += `<tr class="g"><td colspan="${10 + days.length}">${esc(k)} (${groups[k].length})</td></tr>`;
     groups[k].forEach(t => {
       const s = dn(t.start), e = dn(t.finish);
-      h += `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px;line-height:1.2">${esc(ctxPath(t))}</div>` : ''}${t._crit ? '<b style="color:var(--crit)">● </b>' : ''}${esc(t.nombre)}${group === 'piso' && t.sub ? ' <span class="muted">· ' + esc(t.sub) + '</span>' : ''}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td>
-      <td>${cellHtml(t, { k: 'estado' })}</td>${days.map(d => `<td style="padding:4px 1px"><div style="height:12px;${d >= s && d <= e ? `background:${t._crit ? 'var(--crit)' : 'var(--bar)'};` : ''}"></div></td>`).join('')}</tr>`;
+      h += `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px;line-height:1.2">${esc(ctxPath(t))}</div>` : ''}${t._crit ? '<b style="color:var(--crit)">● </b>' : ''}${esc(t.nombre)}${group === 'piso' && t.sub ? ' <span class="muted">· ' + esc(t.sub) + '</span>' : ''}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${lookInp(t, 'avance')}</td><td>${pct(t._prog)}</td>
+      <td>${cellHtml(t, { k: 'estado' })}</td><td>${cellHtml(t, { k: 'atraso' })}</td><td>${lookInp(t, 'fp')}</td>${days.map(d => `<td style="padding:4px 1px"><div style="height:12px;${d >= s && d <= e ? `background:${t._crit ? 'var(--crit)' : 'var(--bar)'};` : ''}"></div></td>`).join('')}</tr>`;
     });
   });
   return h + '</table></div><p class="small muted">● = ruta crítica. Incluye actividades atrasadas aunque su fin sea anterior a la semana actual.</p></div>';
@@ -1419,7 +1456,7 @@ function copyLookText() {
   const { weeks, mon, end, groups } = lookData();
   let s = `*${S.project.nombre} — Look-ahead ${weeks} semanas*\n${fmtL(isoOf(mon))} al ${fmtL(isoOf(end))}\n`;
   Object.keys(groups).sort().forEach(k => {
-    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late ? ' ⚠️ ' + t._est : ''}`).join('\n') + '\n';
+    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late ? ' ⚠️ ' + t._est + (t.fp ? ' · prov. ' + fmt(t.fp) : '') : ''}`).join('\n') + '\n';
   });
   navigator.clipboard.writeText(s).then(() => toast('Copiado al portapapeles'), () => { prompt('Copia el texto:', s); });
 }
@@ -1569,7 +1606,7 @@ function taskToRow(t) {
   return {
     uid: t.uid, nivel: t.nivel, nombre: t.nombre, piso: t.piso ?? '', subcontrato: t.sub || '', duracion: t.dur ?? '',
     inicio: t.start || '', fin: t.finish || '', avance: +t.avance || 0, predecesoras: predsText(t.preds), restriccion: t.ct || 'ASAP',
-    fecha_restriccion: t.cd || '', lb_inicio: t.bls || '', lb_fin: t.blf || '', lb_duracion: t.bld ?? '', notas: t.notas || '',
+    fecha_restriccion: t.cd || '', lb_inicio: t.bls || '', lb_fin: t.blf || '', lb_duracion: t.bld ?? '', notas: t.notas || '', fecha_provisoria: t.fp || '',
     hito: +t.dur === 0 && !t._sum, resumen: !!t._sum, critica: !!t._crit, holgura: t._TF ?? '',
   };
 }
@@ -1580,7 +1617,7 @@ function rowToTask(r) {
     dur: dv === '' || dv == null ? null : +dv,
     avance: +r.avance || 0, preds: Array.isArray(r.preds) ? r.preds : parsePreds(r.predecesoras).preds, ct: r.restriccion || r.ct || 'ASAP',
     cd: anyToIso(r.fecha_restriccion || r.cd), bls: anyToIso(r.lb_inicio || r.bls), blf: anyToIso(r.lb_fin || r.blf), bld: r.lb_duracion ?? r.bld ?? '',
-    notas: r.notas || '', start: anyToIso(r.inicio || r.start), finish: anyToIso(r.fin || r.finish),
+    notas: r.notas || '', fp: anyToIso(r.fecha_provisoria || r.fp), start: anyToIso(r.inicio || r.start), finish: anyToIso(r.fin || r.finish),
   };
 }
 async function loadProjects(selectId) {
@@ -1997,13 +2034,13 @@ const safeName = s => String(s).replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, ''
 function exportJson() { download(safeName(S.project.nombre) + '.json', JSON.stringify({ project: S.project, tasks: S.tasks.map(taskToRow), feriados: S.feriados }, null, 1), 'application/json'); }
 function exportXlsx() {
   const serial = s => s ? dn(s) + 25569 : null;
-  const head = ['ID', 'EDT', 'Nombre', 'Piso', 'Subcontrato', 'Duración (d háb.)', 'Inicio', 'Fin', 'Predecesoras', 'Restricción', 'Fecha restricción', 'Avance real', 'Avance prog. al corte', 'Estado al corte', 'Holgura (d)', 'Crítica', 'LB inicio', 'LB fin', 'Var. fin vs LB (d)', 'Notas'];
-  const aoa = [head].concat(S.tasks.map(t => [t.uid, t._wbs, '   '.repeat(t.nivel - 1) + t.nombre, t._sum ? '' : t._piso, t._sum ? '' : t.sub, t.dur ?? '', serial(t.start), serial(t.finish), predsText(t.preds), t._sum ? '' : CT[t.ct || 'ASAP'], serial(t.cd), +t.avance || 0, t._prog || 0, t._est, t._TF ?? '', t._crit ? 'Sí' : '', serial(t.bls), serial(t.blf), t._var ?? '', t.notas || '']));
+  const head = ['ID', 'EDT', 'Nombre', 'Piso', 'Subcontrato', 'Duración (d háb.)', 'Inicio', 'Fin', 'Predecesoras', 'Restricción', 'Fecha restricción', 'Avance real', 'Avance prog. al corte', 'Estado al corte', 'Holgura (d)', 'Crítica', 'LB inicio', 'LB fin', 'Var. fin vs LB (d)', 'Notas', 'Atraso (d)', 'Fecha provisoria'];
+  const aoa = [head].concat(S.tasks.map(t => [t.uid, t._wbs, '   '.repeat(t.nivel - 1) + t.nombre, t._sum ? '' : t._piso, t._sum ? '' : t.sub, t.dur ?? '', serial(t.start), serial(t.finish), predsText(t.preds), t._sum ? '' : CT[t.ct || 'ASAP'], serial(t.cd), +t.avance || 0, t._prog || 0, t._est, t._TF ?? '', t._crit ? 'Sí' : '', serial(t.bls), serial(t.blf), t._var ?? '', t.notas || '', t._sum ? '' : (t._atraso > 0 ? t._atraso : ''), serial(t.fp)]));
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   const fmtCol = (ci, z) => { for (let r = 1; r < aoa.length; r++) { const a = XLSX.utils.encode_cell({ r, c: ci }); if (ws[a] && ws[a].t === 'n') ws[a].z = z; } };
-  [6, 7, 10, 16, 17].forEach(c => fmtCol(c, 'dd-mm-yyyy')); [11, 12].forEach(c => fmtCol(c, '0%'));
-  ws['!cols'] = [6, 8, 45, 6, 12, 8, 11, 11, 14, 20, 11, 9, 9, 14, 8, 7, 11, 11, 8, 30].map(w => ({ wch: w }));
-  ws['!autofilter'] = { ref: 'A1:T' + aoa.length };
+  [6, 7, 10, 16, 17, 21].forEach(c => fmtCol(c, 'dd-mm-yyyy')); [11, 12].forEach(c => fmtCol(c, '0%'));
+  ws['!cols'] = [6, 8, 45, 6, 12, 8, 11, 11, 14, 20, 11, 9, 9, 14, 8, 7, 11, 11, 8, 30, 10, 14].map(w => ({ wch: w }));
+  ws['!autofilter'] = { ref: 'A1:V' + aoa.length };
   // hoja semanal estilo "PROGRAMA 2,0"
   const L = S.tasks.filter(t => !t._sum);
   const st = dn(S.stats.start) || dn(S.project.inicio), fi = dn(S.stats.finish) || st;
