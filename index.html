@@ -1835,6 +1835,9 @@ async function whoAmI() {
       return false;
     }
   }
+  if (S.me && S.me.version === 'movil' && !/[?&]pc=1/.test(location.search) && (window.matchMedia('(max-width: 900px)').matches || navigator.maxTouchPoints > 1 && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent))) {
+    location.replace('movil/'); return false;
+  }
   applyRole(S.me ? S.me.rol : 'admin');
   return true;
 }
