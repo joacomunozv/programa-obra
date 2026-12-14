@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f5f45">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Obra Terreno">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Programa de Obra · Terreno</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{
+  --bg:#f3f4f6; --panel:#fff; --line:#e2e5ea; --text:#1c2230; --muted:#6b7280;
+  --accent:#1f5f45; --accent2:#2f7d5c; --soft:#e3f1ea; --crit:#d6453b; --critbg:#fdeceb; --warn:#c77700; --warnbg:#fff4e0; --ok:#1f8a4c; --bar:#5b8fd1;
+  --sat:env(safe-area-inset-top); --sab:env(safe-area-inset-bottom);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#14171c; --panel:#1b1f26; --line:#2e343e; --text:#e6e9ee; --muted:#9aa3af;
+  --accent:#4fb487; --accent2:#3d9a72; --soft:#1f3a2e; --crit:#e2645a; --critbg:#3a1f1d; --warn:#e0a13a; --warnbg:#3a2d14; --ok:#4fb487; --bar:#5d8fd0;
+}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+button{font:inherit;color:inherit}
+#app{max-width:640px;margin:0 auto;min-height:100vh;padding-bottom:calc(90px + var(--sab))}
+header{position:sticky;top:0;z-index:20;background:var(--accent);color:#fff;padding:calc(8px + var(--sat)) 12px 8px}
+.h1{display:flex;align-items:center;gap:8px}
+.h1 .ttl{flex:1;min-width:0}
+.h1 .ttl b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h1 .ttl span{font-size:12px;opacity:.85}
+.ib{background:rgba(255,255,255,.16);border:0;border-radius:10px;width:42px;height:42px;font-size:20px;color:#fff}
+.ib:active{background:rgba(255,255,255,.3)}
+.sync{font-size:12px;margin-top:6px;display:flex;gap:8px;align-items:center}
+.chip{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;background:rgba(255,255,255,.18)}
+.chip.warn{background:#ffd9a0;color:#5b3700}.chip.err{background:#ffc7c2;color:#6b0f08}.chip.ok{background:rgba(255,255,255,.18)}
+.sum{display:flex;gap:6px;padding:10px 12px 0}
+.sum div{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px}
+.sum small{display:block;color:var(--muted);font-size:11px}.sum b{font-size:18px}
+.tabs{display:flex;gap:6px;padding:10px 12px 0}
+.tabs button{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 4px;font-size:14px;font-weight:600;min-height:46px}
+.tabs button small{display:block;font-weight:400;color:var(--muted);font-size:11px}
+.tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}.tabs button.on small{color:#d5eadf}
+.filters{display:flex;gap:6px;padding:10px 12px 0}
+.filters select,.filters input{flex:1;min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px;min-height:44px}
+.filters select{flex:1.1}
+#list{padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:14px;overflow:hidden}
+.card.late{border-left-color:var(--crit)}.card.run{border-left-color:var(--bar)}.card.done{border-left-color:var(--ok);opacity:.85}
+.hd{padding:10px 12px 6px}
+.ctx{font-size:12px;color:var(--muted);line-height:1.2;margin-bottom:2px}
+.nm{font-weight:650;font-size:16px}
+.meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;color:var(--muted);margin-top:3px}
+.bar{position:relative;height:10px;background:var(--line);border-radius:6px;margin:10px 0 6px}
+.bar .real{position:absolute;left:0;top:0;bottom:0;background:var(--accent2);border-radius:6px}
+.card.late .bar .real{background:var(--crit)}
+.bar .prog{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--text);border-radius:2px;margin-left:-1px}
+.row2{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}
+.pill{border-radius:999px;padding:2px 9px;background:var(--soft);color:var(--accent);font-weight:600}
+.pill.late{background:var(--critbg);color:var(--crit)}.pill.run{background:#e4eefb;color:#24497e}.pill.done{background:var(--soft);color:var(--ok)}
+.pill.warn{background:var(--warnbg);color:var(--warn)}
+.nums{color:var(--muted)}
+.neg{color:var(--crit);font-weight:600}
+.quick{display:flex;gap:6px;padding:6px 12px 12px}
+.quick button{flex:1;min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-weight:700;font-size:16px}
+.quick button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.quick button:last-child{flex:1.4}
+.quick button:active{transform:scale(.96)}
+.ro .quick{display:none}
+.det{border-top:1px dashed var(--line);padding:10px 12px 12px;display:flex;flex-direction:column;gap:12px}
+.det label{font-size:12px;color:var(--muted);display:block;margin-bottom:4px}
+.det input[type=range]{width:100%;height:36px;accent-color:var(--accent)}
+.det .big{font-size:22px;font-weight:700}
+.det input[type=date],.det textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;min-height:44px}
+.det textarea{min-height:64px;resize:vertical}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chips button,.btn{background:var(--soft);border:0;border-radius:10px;padding:10px 12px;font-weight:600;color:var(--accent);min-height:44px}
+.btn.pri{background:var(--accent);color:#fff}.btn.dan{background:var(--critbg);color:var(--crit)}
+.notes{font-size:12.5px;color:var(--muted);white-space:pre-wrap}
+.empty{text-align:center;color:var(--muted);padding:40px 20px}
+.more{margin:0 12px}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(14px + var(--sab));max-width:616px;margin:0 auto;background:#1c2230;color:#fff;border-radius:12px;padding:12px 14px;display:none;align-items:center;gap:10px;z-index:50;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+#toast.show{display:flex}#toast span{flex:1}#toast button{background:none;border:0;color:#9fe0c0;font-weight:700;font-size:15px;padding:6px}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--panel);width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:14px 14px calc(14px + var(--sab));max-height:85vh;overflow:auto}
+.sheet h3{margin:2px 0 10px;font-size:17px}
+.sheet .opt{display:block;width:100%;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:8px;font-size:16px;min-height:48px}
+.sheet .opt.on{border-color:var(--accent);background:var(--soft);font-weight:700}
+.sheet p{color:var(--muted);font-size:13px}
+.login{padding:30px 18px;text-align:center}
+.login h1{font-size:22px;margin:10px 0}
+.login input{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:16px;margin:10px 0}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"><span id="toastMsg"></span><button id="toastBtn" hidden>Deshacer</button></div>
+<div id="modal"></div>
+<script>
+'use strict';
+/* =====================================================================
+   Programa de Obra · Terreno — PWA móvil.
+   Misma API (Apps Script + Sheets) que la app de escritorio. Escribe SOLO por "patchTasks"
+   (avance, fecha provisoria, nota) → no pisa lo que otros editan en el computador.
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DAY = 864e5;
+const dn = s => { if (!s) return null; const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return null; return Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / DAY); };
+const isoOf = n => new Date(n * DAY).toISOString().slice(0, 10);
+const fmt = s => s ? s.slice(8, 10) + '-' + s.slice(5, 7) + '-' + s.slice(2, 4) : '';
+const dowOf = n => new Date(n * DAY).getUTCDay();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const todayIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const num1 = x => String(Math.round(x * 10) / 10).replace('.', ',');
+const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) { } },
+};
+function anyToIso(v) {
+  if (v == null || v === '') return '';
+  if (typeof v === 'number' && v > 20000 && v < 80000) return isoOf(Math.round(v) - 25569);
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/); if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+  return '';
+}
+const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbzRi4gO4PVkEjlEmM7BCtuvxgSUL7jms5yDB9FmIMxdbsWjiGGciCXzFLkrbeL36EVDXA/exec';
+
+/* ---------- Calendario laboral (igual que la app de escritorio) ---------- */
+const Cal = {
+  B: dn('2018-01-01'), N: 365 * 22,
+  build(feriados, sat) {
+    const N = this.N, B = this.B;
+    this.hol = new Set((feriados || []).map(f => dn(f.fecha)).filter(x => x != null));
+    this.work = new Uint8Array(N); this.fl = new Int32Array(N); this.ce = new Int32Array(N); this.days = [];
+    for (let i = 0; i < N; i++) {
+      const d = B + i, w = dowOf(d);
+      const ok = w !== 0 && (w !== 6 || sat) && !this.hol.has(d);
+      this.work[i] = ok ? 1 : 0; if (ok) this.days.push(d);
+      this.fl[i] = this.days.length - 1;
+    }
+    let next = this.days.length - 1;
+    for (let i = N - 1; i >= 0; i--) { if (this.work[i]) next = this.fl[i]; this.ce[i] = next; }
+  },
+  _i(d) { return clamp(d - this.B, 0, this.N - 1); },
+  ci(d) { return this.ce[this._i(d)]; },
+  fi(d) { return Math.max(0, this.fl[this._i(d)]); },
+  day(idx) { return this.days[clamp(idx, 0, this.days.length - 1)]; },
+  iso(idx) { return isoOf(this.day(idx)); },
+};
+
+/* ---------- Estado ---------- */
+const S = {
+  cfg: LS.get('pm_cfg', null) || LS.get('po_cfg', null) || { apiUrl: '', token: '' },
+  me: null, projects: [], pid: null, project: null, tasks: [], leaves: [], byUid: new Map(), feriados: [], C: 0,
+  tab: 'late', q: '', fSub: LS.get('pm_sub', undefined), fPiso: '', open: null, limit: 40,
+  queue: (LS.get('pm_queue', []) || []).map(o => { delete o.sending; return o; }), sending: false,
+  log: LS.get('pm_log', []), lastSync: LS.get('pm_sync', null), err: '', loading: false, undo: null,
+};
+const canEdit = () => !S.me || S.me.rol !== 'lector';
+
+/* ---------- API ---------- */
+async function call(action, payload = {}) {
+  const r = await fetch(S.cfg.apiUrl || DEFAULT_API, { method: 'POST', body: JSON.stringify(Object.assign({ token: S.cfg.token, action }, payload)) });
+  const j = await r.json();
+  if (!j.ok) { const e = new Error(j.error || 'Error del servidor'); e.auth = !!j.auth; throw e; }
+  return j;
+}
+function rowToTask(r) {
+  const dv = r.duracion ?? r.dur;
+  return { uid: +r.uid, nivel: +r.nivel || 1, nombre: String(r.nombre ?? ''), piso: r.piso ?? '', sub: r.subcontrato || r.sub || '',
+    dur: dv === '' || dv == null ? null : +dv, avance: +r.avance || 0, notas: r.notas || '', fp: anyToIso(r.fecha_provisoria || r.fp),
+    start: anyToIso(r.inicio || r.start), finish: anyToIso(r.fin || r.finish) };
+}
+
+/* ---------- Modelo: jerarquía + estado al corte (mismas fórmulas que el escritorio) ---------- */
+function pisoFromName(s) {
+  const x = String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  let m = x.match(/\b(?:subterraneo|subt\.?|sub|s)\s*-?\s*(\d+)\b/); if (m && !/\bpiso/.test(x.slice(0, m.index))) return -Math.abs(+m[1]);
+  m = x.match(/\bpiso\s*(-?\d+)\b/); if (m) return +m[1];
+  m = x.match(/\bnivel\s*(-?\d+)\b/); if (m) return +m[1];
+  return null;
+}
+function ctxPath(t) {
+  const a = []; for (let p = t._par; p; p = p._par) a.unshift(p);
+  const i = a.findIndex(p => /^(piso|subterr[aá]neo)\b/i.test((p.nombre || '').trim()));
+  let r = i >= 0 ? a.slice(i + 1) : a;
+  if (i < 0 && a.length && S.roots === 1) r = a.slice(1);
+  return r.map(p => (p.nombre || '').trim()).filter(Boolean).join(' › ');
+}
+function build() {
+  const T = S.tasks, stack = [];
+  Cal.build(S.feriados, S.project && S.project.config && S.project.config.sat);
+  T.forEach(t => {
+    t._ch = []; t._par = null;
+    if (!t.nivel || t.nivel < 1) t.nivel = 1;
+    while (stack.length && stack[stack.length - 1].nivel >= t.nivel) stack.pop();
+    if (stack.length) { const p = stack[stack.length - 1]; if (t.nivel > p.nivel + 1) t.nivel = p.nivel + 1; t._par = p; p._ch.push(t); } else t.nivel = 1;
+    stack.push(t);
+  });
+  T.forEach(t => { t._sum = t._ch.length > 0; });
+  S.roots = T.filter(t => t.nivel === 1 && t._sum).length;
+  T.forEach(t => {
+    if (t.piso !== '' && t.piso != null) { t._piso = String(t.piso).trim(); return; }
+    let v = null, p = t._par; while (p && v == null) { v = pisoFromName(p.nombre); p = p._par; }
+    t._piso = v == null ? '' : String(v);
+  });
+  S.byUid = new Map(T.map(t => [t.uid, t]));
+  S.leaves = T.filter(t => !t._sum);
+  S.C = Cal.fi(dn((S.project && S.project.fecha_corte) || todayIso())) + 1;
+  S.leaves.forEach(calc1);
+}
+function calc1(t) {
+  const C = S.C, a = +t.avance || 0;
+  let p = 0, atr = 0;
+  if (t.start && t.dur != null && t.dur !== '' && dn(t.start)) {
+    const dur = Math.max(0, Math.round(+t.dur)); let ES, EF;
+    if (dur > 0 && dn(t.finish)) { ES = Cal.ci(dn(t.start)); EF = Cal.fi(dn(t.finish)) + 1; } else { ES = Cal.fi(dn(t.start)) + 1; EF = ES; }
+    const d = EF - ES;
+    p = d > 0 ? clamp((C - ES) / d, 0, 1) : (C >= ES ? 1 : 0);
+    atr = d > 0 ? Math.max(0, p - a) * d : (a < 0.999 ? Math.max(0, C - ES) : 0);
+    t._sched = true;
+  } else t._sched = false;
+  t._prog = p;
+  if (!t._sched) t._est = 'Sin programar';
+  else if (a >= 0.999) t._est = 'Terminada';
+  else if (p >= 1) t._est = 'Debió terminar';
+  else if (p > 0 && a === 0) t._est = 'Debió iniciar';
+  else if (a > 0) t._est = a + 0.1 < p ? 'Atrasada' : 'En curso';
+  else t._est = 'Por iniciar';
+  t._late = /Debió|Atrasada/.test(t._est);
+  t._atraso = Math.round(atr * 10) / 10;
+}
+
+/* ---------- Carga de datos (con caché local para abrir sin señal) ---------- */
+function saveCache() {
+  if (!S.pid) return;
+  const slim = S.tasks.map(t => ({ uid: t.uid, nivel: t.nivel, nombre: t.nombre, piso: t.piso, sub: t.sub, dur: t.dur, avance: t.avance, notas: t.notas, fp: t.fp, start: t.start, finish: t.finish }));
+  LS.set('pm_data_' + S.pid, { project: S.project, tasks: slim, feriados: S.feriados, at: Date.now() });
+}
+let _sc; const saveCacheSoon = () => { clearTimeout(_sc); _sc = setTimeout(saveCache, 800); };
+function applyData(project, tasks, feriados) {
+  if (typeof project.config === 'string') { try { project.config = JSON.parse(project.config); } catch (e) { project.config = {}; } }
+  project.config = project.config || {};
+  S.project = project; S.pid = project.id; S.tasks = tasks; S.feriados = feriados || [];
+  overlayQueue(); build();
+}
+function overlayQueue() {
+  const by = new Map(S.tasks.map(t => [t.uid, t]));
+  S.queue.filter(o => o.pid === S.pid).forEach(o => {
+    const t = by.get(o.uid); if (!t) return;
+    if (o.avance !== undefined) t.avance = o.avance;
+    if (o.fp !== undefined) t.fp = o.fp;
+    if (o.nota) t.notas = (t.notas ? t.notas + ' | ' : '') + o._nl;
+  });
+}
+function loadCache(id) {
+  const c = LS.get('pm_data_' + id, null); if (!c || !c.project) return false;
+  applyData(c.project, c.tasks.map(t => Object.assign({}, t)), c.feriados); return true;
+}
+async function refresh(silent) {
+  if (!S.cfg.token) return;
+  S.loading = true; renderHead();
+  try {
+    if (!S.me) { try { S.me = (await call('me')).user; } catch (e) { if (e.auth) throw e; } }
+    S.projects = (await call('listProjects')).projects || [];
+    const want = S.pid || LS.get('pm_last', null);
+    const p = S.projects.find(x => x.id === want) || S.projects[0];
+    if (!p) { S.err = 'No hay programas disponibles.'; return; }
+    const j = await call('getProject', { id: p.id });
+    applyData(j.project, j.tasks.map(rowToTask), j.feriados);
+    LS.set('pm_last', S.pid); S.lastSync = Date.now(); LS.set('pm_sync', S.lastSync); S.err = ''; saveCache();
+    if (S.fSub === undefined) askSub();
+    if (!silent) toast('Datos actualizados');
+  } catch (e) {
+    if (e.auth) { S.err = e.message; } else { S.err = 'Sin conexión: se muestran los últimos datos guardados.'; }
+  } finally { S.loading = false; render(); flushSoon(500); }
+}
+
+/* ---------- Cola de cambios (funciona sin señal) ---------- */
+const saveQueue = () => LS.set('pm_queue', S.queue.map(o => { const c = Object.assign({}, o); delete c.sending; return c; }));
+function enqueue(p) {
+  p.pid = S.pid;
+  const ex = S.queue.find(o => !o.sending && o.pid === p.pid && o.uid === p.uid && !o.nota && !p.nota);
+  if (ex) Object.assign(ex, p); else S.queue.push(Object.assign({ id: rid(), ts: Date.now() }, p));
+  saveQueue(); renderSync(); flushSoon(1200);
+}
+let _ft; const flushSoon = ms => { clearTimeout(_ft); _ft = setTimeout(flush, ms); };
+async function flush() {
+  if (S.sending || !S.queue.length || !navigator.onLine || !S.cfg.token) { renderSync(); return; }
+  S.sending = true; renderSync();
+  const pid = S.queue[0].pid, batch = S.queue.filter(o => o.pid === pid).slice(0, 50); batch.forEach(o => { o.sending = true; });
+  let ok = false;
+  try {
+    const j = await call('patchTasks', { id: pid, patches: batch.map(o => ({ uid: o.uid, avance: o.avance, fecha_provisoria: o.fp, nota: o.nota })) });
+    S.queue = S.queue.filter(o => !batch.includes(o)); ok = true; S.err = '';
+    if (pid === S.pid) (j.tareas || []).forEach(r => {
+      if (S.queue.some(o => o.pid === pid && o.uid === +r.uid)) return;
+      const t = S.byUid.get(+r.uid); if (!t) return;
+      t.avance = +r.avance || 0; t.fp = anyToIso(r.fecha_provisoria); t.notas = r.notas || ''; calc1(t);
+    });
+    S.lastSync = Date.now(); LS.set('pm_sync', S.lastSync); saveCacheSoon();
+  } catch (e) {
+    batch.forEach(o => { delete o.sending; });
+    if (e.auth) S.err = e.message; else if (/permite/.test(e.message)) { S.err = e.message; S.queue = S.queue.filter(o => !batch.includes(o)); }
+    else flushSoon(15000);
+  } finally { S.sending = false; saveQueue(); renderSync(); if (ok && S.queue.length) flushSoon(300); }
+}
+addEventListener('online', () => { renderSync(); flushSoon(500); });
+addEventListener('offline', renderSync);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { flushSoon(300); if (S.lastSync && Date.now() - S.lastSync > 5 * 60e3 && !S.queue.length && navigator.onLine) refresh(true); } });
+setInterval(() => { if (S.queue.length) flushSoon(100); }, 30000);
+
+/* ---------- Edición ---------- */
+function logEdit(t, what) {
+  S.log.push({ ts: Date.now(), pid: S.pid, uid: t.uid, tarea: (ctxPath(t) ? ctxPath(t) + ' › ' : '') + t.nombre, piso: t._piso, what });
+  S.log = S.log.slice(-300); LS.set('pm_log', S.log);
+}
+function setAvance(uid, pctv, quiet) {
+  const t = S.byUid.get(uid); if (!t || !canEdit()) return;
+  const v = clamp(pctv / 100, 0, 1), from = t.avance; if (Math.abs(from - v) < 1e-6) return;
+  t.avance = v; calc1(t); enqueue({ uid, avance: v }); saveCacheSoon();
+  logEdit(t, 'avance ' + Math.round(from * 100) + '% → ' + Math.round(v * 100) + '%');
+  updateCard(uid);
+  if (!quiet) toast(t.nombre.slice(0, 40) + ': ' + Math.round(v * 100) + '%', () => setAvance(uid, from * 100, true));
+}
+function setFp(uid, iso, quiet) {
+  const t = S.byUid.get(uid); if (!t || !canEdit()) return;
+  const from = t.fp || ''; iso = iso || ''; if (from === iso) return;
+  t.fp = iso; enqueue({ uid, fp: iso }); saveCacheSoon();
+  logEdit(t, iso ? 'fecha provisoria ' + fmt(iso) : 'fecha provisoria borrada');
+  updateCard(uid);
+  if (!quiet) toast(iso ? 'Fecha provisoria: ' + fmt(iso) : 'Fecha provisoria borrada', () => setFp(uid, from, true));
+}
+function addNota(uid, txt) {
+  const t = S.byUid.get(uid); txt = (txt || '').replace(/\s+/g, ' ').trim(); if (!t || !txt || !canEdit()) return false;
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const nl = pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' ' + ((S.me && S.me.nombre) || '') + ': ' + txt.slice(0, 300);
+  t.notas = (t.notas ? t.notas + ' | ' : '') + nl; enqueue({ uid, nota: txt, _nl: nl }); saveCacheSoon();
+  logEdit(t, 'nota: ' + txt); updateCard(uid); toast('Nota agregada'); return true;
+}
+
+/* ---------- Listas ---------- */
+function lists() {
+  const C = dn((S.project && S.project.fecha_corte) || todayIso()), mon = C - (dowOf(C) + 6) % 7, sun = mon + 6, end2 = sun + 14;
+  const base = S.leaves.filter(t => t._sched && (!S.fSub || t.sub === S.fSub) && (!S.fPiso || t._piso === S.fPiso));
+  const open = base.filter(t => t.avance < 0.999);
+  const byStart = (a, b) => a.start.localeCompare(b.start) || (+a._piso - +b._piso) || a.uid - b.uid;
+  return {
+    late: open.filter(t => t._late).sort((a, b) => b._atraso - a._atraso || byStart(a, b)),
+    week: open.filter(t => dn(t.start) <= sun && dn(t.finish) >= mon).sort(byStart),
+    next: open.filter(t => dn(t.start) > sun && dn(t.start) <= end2).sort(byStart),
+    base,
+  };
+}
+function searchList() {
+  const q = S.q.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/\s+/).filter(Boolean);
+  return S.leaves.filter(t => (!S.fSub || t.sub === S.fSub) && (!S.fPiso || t._piso === S.fPiso)).filter(t => {
+    const h = (ctxPath(t) + ' ' + t.nombre + ' ' + t.sub + ' piso ' + t._piso).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    return q.every(w => h.includes(w));
+  }).sort((a, b) => (a.start || 'z').localeCompare(b.start || 'z'));
+}
+
+/* ---------- Render ---------- */
+function estTxt(t) {
+  if (t._est === 'Atrasada' || t._est === 'Debió terminar' || t._est === 'Debió iniciar') return t._est + (t._atraso > 0 ? ' · ' + num1(t._atraso) + ' d' : '');
+  return t._est;
+}
+function card(t) {
+  const open = S.open === t.uid, a = Math.round(t.avance * 100), p = Math.round(t._prog * 100);
+  const cls = t._late ? 'late' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
+  const ctx = ctxPath(t);
+  const venc = t.fp && t.avance < 0.999 && dn(t.fp) < dn(S.project.fecha_corte || todayIso());
+  const fpTxt = t.fp ? `<span class="${venc ? 'neg' : 'nums'}">Prov. ${fmt(t.fp)}${venc ? ' (vencida)' : ''}</span>` : (t._late ? '<span class="pill warn">Sin fecha prov.</span>' : '');
+  return `<article class="card ${cls} ${open ? 'open' : ''}" data-u="${t.uid}">
+    <div class="hd" data-act="toggle">
+      ${ctx ? `<div class="ctx">${esc(ctx)}</div>` : ''}
+      <div class="nm">${esc(t.nombre)}</div>
+      <div class="meta">${t._piso !== '' ? `<span>Piso ${esc(t._piso)}</span>` : ''}${t.sub ? `<span>${esc(t.sub)}</span>` : ''}<span>${fmt(t.start)} → ${fmt(t.finish)}</span></div>
+      <div class="bar"><i class="real" style="width:${a}%"></i><b class="prog" style="left:${p}%"></b></div>
+      <div class="row2"><span class="pill ${cls}">${esc(estTxt(t))}</span><span class="nums">Real ${a}% · Prog ${p}%</span>${fpTxt}</div>
+    </div>
+    ${canEdit() ? `<div class="quick">${[0, 25, 50, 75, 100].map(v => `<button data-act="set" data-v="${v}" class="${a === v ? 'on' : ''}">${v === 100 ? '✓ 100' : v}</button>`).join('')}</div>` : ''}
+    ${open ? detail(t) : ''}
+  </article>`;
+}
+function detail(t) {
+  const a = Math.round(t.avance * 100), T0 = dn(todayIso()), nw = n => Cal.iso(Cal.fi(T0) + n);
+  const notes = (t.notas || '').split(' | ').filter(Boolean).slice(-3);
+  const ro = !canEdit();
+  return `<div class="det">
+    ${ro ? '' : `<div><label>Avance real: <span class="big" id="sv${t.uid}">${a}%</span></label>
+      <input type="range" min="0" max="100" step="5" value="${a}" data-act="slider" data-u="${t.uid}"></div>
+    <div><label>Fecha provisoria para levantar la faena</label>
+      <input type="date" value="${esc(t.fp || '')}" data-act="fp" data-u="${t.uid}">
+      <div class="chips"><button data-act="fpq" data-d="${nw(1)}">Mañana</button><button data-act="fpq" data-d="${nw(3)}">+3 días háb.</button><button data-act="fpq" data-d="${nw(5)}">+1 semana</button>${t.fp ? '<button class="dan" data-act="fpq" data-d="">Borrar</button>' : ''}</div></div>
+    <div><label>Agregar nota</label><textarea id="nt${t.uid}" placeholder="Ej.: falta material, esperando andamio…"></textarea>
+      <div class="chips"><button class="btn pri" data-act="nota">Guardar nota</button></div></div>`}
+    ${notes.length ? `<div class="notes"><label>Últimas notas</label>${notes.map(esc).join('\n')}</div>` : ''}
+    <div class="notes">ID ${t.uid} · Prog. al corte ${Math.round(t._prog * 100)}% · ${esc(t._est)}</div>
+  </div>`;
+}
+function updateCard(uid) {
+  const t = S.byUid.get(uid), el = document.querySelector(`.card[data-u="${uid}"]`);
+  if (!t || !el) return;
+  const keepTxt = el.querySelector('textarea') ? el.querySelector('textarea').value : '';
+  const tmp = document.createElement('div'); tmp.innerHTML = card(t);
+  el.replaceWith(tmp.firstElementChild);
+  const ta = document.getElementById('nt' + uid); if (ta && keepTxt) ta.value = keepTxt;
+  renderSum();
+}
+function renderSync() {
+  const el = $('#sync'); if (!el) return;
+  const n = S.queue.length;
+  let h;
+  if (S.err && /acceso|Acceso|permite/.test(S.err)) h = `<span class="chip err">⚠ ${esc(S.err)}</span>`;
+  else if (!navigator.onLine) h = `<span class="chip warn">Sin conexión${n ? ' · ' + n + ' pendiente' + (n > 1 ? 's' : '') : ''}</span>`;
+  else if (n) h = `<span class="chip warn">⟳ ${n} pendiente${n > 1 ? 's' : ''} de subir</span>`;
+  else if (S.loading) h = '<span class="chip">Actualizando…</span>';
+  else h = `<span class="chip ok">✓ Sincronizado${S.lastSync ? ' ' + new Date(S.lastSync).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</span>`;
+  el.innerHTML = h + (S.err && !/acceso|Acceso|permite/.test(S.err) ? `<span class="chip err">${esc(S.err)}</span>` : '');
+}
+function renderHead() {
+  const h = $('#hd'); if (!h) return;
+  h.innerHTML = `<div class="h1"><div class="ttl"><b>${esc(S.project ? S.project.nombre : 'Programa de Obra')}</b><span>${S.project ? 'Corte ' + fmt(S.project.fecha_corte || todayIso()) : 'Terreno'}${S.me ? ' · ' + esc(S.me.nombre) + (S.me.rol === 'lector' ? ' (solo lectura)' : '') : ''}</span></div>
+    <button class="ib" data-act="refresh" aria-label="Actualizar">↻</button><button class="ib" data-act="menu" aria-label="Menú">☰</button></div><div class="sync" id="sync"></div>`;
+  renderSync();
+}
+function renderSum() {
+  const el = $('#sum'); if (!el || !S.project) return;
+  const L = lists(), act = L.base;
+  let w = 0, a = 0, p = 0; act.forEach(t => { w += 1; a += t.avance; p += t._prog; });
+  el.innerHTML = `<div><small>Atrasadas</small><b style="color:var(--crit)">${L.late.length}</b></div><div><small>Avance real</small><b>${w ? Math.round(a / w * 100) : 0}%</b></div><div><small>Programado</small><b>${w ? Math.round(p / w * 100) : 0}%</b></div>`;
+  ['late', 'week', 'next'].forEach(k => { const b = document.querySelector(`.tabs [data-t="${k}"] small`); if (b) b.textContent = L[k].length; });
+}
+function render() {
+  const app = $('#app');
+  if (!S.cfg.token) { app.innerHTML = loginHtml(); return; }
+  if (!document.getElementById('hd')) {
+    app.innerHTML = `<header id="hd"></header><div class="sum" id="sum"></div>
+    <div class="tabs">${[['late', 'Atrasadas'], ['week', 'Esta semana'], ['next', 'Próximas']].map(([k, l]) => `<button data-act="tab" data-t="${k}" class="${S.tab === k ? 'on' : ''}">${l}<small>·</small></button>`).join('')}</div>
+    <div class="filters" id="flt"></div><div id="list"></div>`;
+  }
+  renderHead();
+  if (!S.project) { $('#list').innerHTML = `<div class="empty">${S.loading ? 'Cargando programa…' : esc(S.err || 'Sin datos todavía. Conéctate para descargar el programa.')}</div>`; return; }
+  const subs = [...new Set(S.leaves.map(t => t.sub).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const pisos = [...new Set(S.leaves.map(t => t._piso).filter(x => x !== ''))].sort((a, b) => +a - +b);
+  $('#flt').innerHTML = `<select data-act="fsub"><option value="">Todos los subc.</option>${subs.map(s => `<option ${S.fSub === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+    <select data-act="fpiso"><option value="">Piso</option>${pisos.map(p => `<option ${S.fPiso === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+    <input type="search" placeholder="Buscar…" value="${esc(S.q)}" data-act="q">`;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === S.tab && !S.q));
+  renderSum(); renderList();
+}
+function renderList() {
+  const L = lists(), searching = !!S.q.trim();
+  const rows = searching ? searchList() : L[S.tab];
+  const shown = rows.slice(0, S.limit);
+  $('#list').className = canEdit() ? '' : 'ro';
+  $('#list').innerHTML = (searching ? `<div class="nums" style="font-size:12.5px;color:var(--muted)">${rows.length} resultado${rows.length === 1 ? '' : 's'} (todas las actividades)</div>` : '')
+    + (shown.length ? shown.map(card).join('') : `<div class="empty">${searching ? 'Sin resultados.' : S.tab === 'late' ? '🎉 Sin faenas atrasadas con este filtro.' : 'No hay actividades en este rango.'}</div>`)
+    + (rows.length > shown.length ? `<button class="btn more" data-act="more">Mostrar más (${rows.length - shown.length})</button>` : '');
+}
+
+/* ---------- Toast, hojas, menú ---------- */
+let _th;
+function toast(msg, undoFn) {
+  const t = $('#toast'); $('#toastMsg').textContent = msg; const b = $('#toastBtn');
+  S.undo = undoFn || null; b.hidden = !undoFn; t.classList.add('show'); clearTimeout(_th); _th = setTimeout(() => t.classList.remove('show'), undoFn ? 6000 : 2200);
+}
+$('#toastBtn').onclick = () => { const f = S.undo; S.undo = null; $('#toast').classList.remove('show'); if (f) f(); };
+function sheet(html) { $('#modal').innerHTML = `<div class="sheet-bg" data-act="closesheet"><div class="sheet">${html}</div></div>`; }
+const closeSheet = () => { $('#modal').innerHTML = ''; };
+function askSub() {
+  const subs = [...new Set(S.leaves.map(t => t.sub).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  if (!subs.length) return;
+  sheet(`<h3>¿Con qué subcontrato trabajas?</h3><p>Filtra tus faenas. Puedes cambiarlo después desde el menú.</p>
+    <button class="opt" data-act="pickSub" data-s="">Ver todos</button>${subs.map(s => `<button class="opt" data-act="pickSub" data-s="${esc(s)}">${esc(s)}</button>`).join('')}`);
+}
+function openMenu() {
+  const n = S.queue.length;
+  sheet(`<h3>Menú</h3>
+    <button class="opt" data-act="refresh">↻ Actualizar datos</button>
+    <button class="opt" data-act="askSub">Subcontrato: ${esc(S.fSub || 'todos')}</button>
+    ${S.projects.length > 1 ? '<button class="opt" data-act="projects">Cambiar de programa</button>' : ''}
+    <button class="opt" data-act="share">Compartir resumen de hoy</button>
+    <button class="opt" data-act="logout">Cerrar sesión${n ? ' (' + n + ' cambios sin subir)' : ''}</button>
+    <p>Instalar: en iPhone, Compartir → "Agregar a inicio"; en Android, menú ⋮ → "Instalar app". ${n ? '' : ''}</p>`);
+}
+function shareToday() {
+  const d0 = todayIso(), items = S.log.filter(x => x.pid === S.pid && new Date(x.ts).toLocaleDateString('sv-SE') === d0);
+  if (!items.length) { closeSheet(); toast('Hoy no has registrado cambios'); return; }
+  const by = new Map(); items.forEach(x => { if (!by.has(x.uid)) by.set(x.uid, { tarea: x.tarea, piso: x.piso, w: [] }); by.get(x.uid).w.push(x.what); });
+  const txt = `Avances ${S.project.nombre} — ${fmt(d0).replace(/-/g, '/')}${S.me ? ' (' + S.me.nombre + ')' : ''}\n` + [...by.values()].map(x => `• ${x.tarea}${x.piso !== '' ? ' (P' + x.piso + ')' : ''}: ${x.w.join('; ')}`).join('\n');
+  closeSheet();
+  if (navigator.share) navigator.share({ text: txt }).catch(() => { }); else { navigator.clipboard && navigator.clipboard.writeText(txt); toast('Resumen copiado'); }
+}
+function loginHtml() {
+  return `<div class="login"><img src="icon-192.png" width="84" height="84" style="border-radius:18px" alt=""><h1>Programa de Obra · Terreno</h1>
+    <p style="color:var(--muted)">Abre el link personal que te enviaron, o pega aquí tu link o llave de acceso.</p>
+    <input id="lk" placeholder="Link o llave de acceso" autocomplete="off" autocapitalize="off"><button class="btn pri" style="width:100%" data-act="login">Entrar</button></div>`;
+}
+
+/* ---------- Eventos ---------- */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, card_ = b.closest('.card'), uid = card_ ? +card_.dataset.u : null;
+  switch (act) {
+    case 'toggle': { const prev = S.open; S.open = S.open === uid ? null : uid; if (prev != null) updateCard(prev); if (S.open != null) { updateCard(S.open); } break; }
+    case 'set': setAvance(uid, +b.dataset.v); break;
+    case 'fpq': setFp(uid, b.dataset.d); break;
+    case 'nota': { const ta = document.getElementById('nt' + uid); if (addNota(uid, ta && ta.value)) { ta.value = ''; } break; }
+    case 'tab': S.tab = b.dataset.t; S.q = ''; S.limit = 40; S.open = null; render(); break;
+    case 'more': S.limit += 40; renderList(); break;
+    case 'refresh': closeSheet(); refresh(false); break;
+    case 'menu': openMenu(); break;
+    case 'closesheet': if (e.target === b) closeSheet(); break;
+    case 'askSub': closeSheet(); askSub(); break;
+    case 'pickSub': S.fSub = b.dataset.s; LS.set('pm_sub', S.fSub); closeSheet(); S.limit = 40; render(); break;
+    case 'projects': sheet(`<h3>Programa</h3>${S.projects.map(p => `<button class="opt ${p.id === S.pid ? 'on' : ''}" data-act="pickProj" data-id="${esc(p.id)}">${esc(p.nombre)}</button>`).join('')}`); break;
+    case 'pickProj': S.pid = b.dataset.id; LS.set('pm_last', S.pid); closeSheet(); S.project = null; S.tasks = []; S.leaves = []; S.open = null; if (!loadCache(S.pid)) { render(); } refresh(true); break;
+    case 'share': shareToday(); break;
+    case 'logout':
+      if (S.queue.length && !confirm('Hay ' + S.queue.length + ' cambios sin subir que se perderán. ¿Cerrar sesión igual?')) break;
+      ['pm_cfg', 'pm_queue', 'pm_log', 'pm_last'].forEach(k => LS.del(k)); LS.del('po_cfg'); location.href = location.pathname; break;
+    case 'login': {
+      let v = ($('#lk').value || '').trim(); const m = v.match(/[#&?]k=([^&\s]+)/); if (m) v = m[1];
+      if (!v) return; S.cfg = { apiUrl: DEFAULT_API, token: v }; LS.set('pm_cfg', S.cfg); S.me = null; render(); refresh(true); break;
+    }
+  }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.act === 'slider') { const el = document.getElementById('sv' + t.dataset.u); if (el) el.textContent = t.value + '%'; }
+  if (t.dataset.act === 'q') { clearTimeout(t._h); t._h = setTimeout(() => { S.q = t.value; S.limit = 40; document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === S.tab && !S.q)); renderList(); }, 200); }
+});
+document.addEventListener('change', e => {
+  const t = e.target, a = t.dataset.act;
+  if (a === 'slider') setAvance(+t.dataset.u, +t.value);
+  else if (a === 'fp') setFp(+t.dataset.u, t.value);
+  else if (a === 'fsub') { S.fSub = t.value; LS.set('pm_sub', S.fSub); S.limit = 40; render(); }
+  else if (a === 'fpiso') { S.fPiso = t.value; S.limit = 40; render(); }
+});
+
+/* ---------- Arranque ---------- */
+(function readInvite() {
+  const h = new URLSearchParams(location.hash.slice(1)), k = h.get('k'); if (!k) return;
+  S.cfg = { apiUrl: h.get('api') || DEFAULT_API, token: k }; LS.set('pm_cfg', S.cfg);
+  const standalone = navigator.standalone || (matchMedia && matchMedia('(display-mode: standalone)').matches);
+  // En iPhone/iPad (Safari) se deja el link en la barra: "Agregar a inicio" guarda esa URL y la app instalada abre ya autenticada.
+  if (standalone || !/iPhone|iPad|iPod/.test(navigator.userAgent)) history.replaceState(null, '', location.pathname + location.search);
+})();
+if (!S.cfg.apiUrl) S.cfg.apiUrl = DEFAULT_API;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+(async function boot() {
+  render();
+  if (!S.cfg.token) return;
+  const last = LS.get('pm_last', null); if (last && loadCache(last)) render();
+  await refresh(true);
+})();
+</script>
+</body>
+</html>
