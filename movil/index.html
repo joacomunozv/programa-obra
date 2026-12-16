@@ -408,7 +408,7 @@ function card(t) {
   const cls = t._late ? 'late' : t._desp ? 'desp' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
   const ctx = ctxPath(t);
   const vd = t.fpt || t.fp, venc = vd && t.avance < 0.999 && t._late && dn(vd) < dn(S.project.fecha_corte || todayIso());
-  const fpTxt = t._fpi ? `<span class="${venc ? 'neg' : 'nums'}">Prov. ${fmt(t._fpi)}${t._fpf ? ' → ' + fmt(t._fpf) : ''}${venc ? ' (vencida)' : ''}</span>` : (t._late ? '<span class="pill warn">Sin fecha prov.</span>' : '');
+  const fpTxt = t._fpf ? `<span class="${venc ? 'neg' : 'nums'}">${t.fp ? 'Prov. ' + fmt(t.fp) + ' → ' + fmt(t._fpf) : 'Término prov. ' + fmt(t._fpf)}${venc ? ' (vencida)' : ''}</span>` : (t._late ? '<span class="pill warn">Sin fecha prov.</span>' : '');
   return `<article class="card ${cls} ${open ? 'open' : ''}" data-u="${t.uid}">
     <div class="hd" data-act="toggle">
       ${ctx ? `<div class="ctx">${esc(ctx)}</div>` : ''}
