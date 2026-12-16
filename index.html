@@ -414,7 +414,19 @@ function ctxPath(t) {
 /** Días hábiles que faltan: duración × (1 − avance), redondeado hacia arriba (mín. 1 si no está terminada). */
 const remDias = t => { const d = Math.max(0, Math.round(+t.dur || 0)), a = +t.avance || 0; return a >= 0.999 ? 0 : d > 0 ? Math.max(1, Math.ceil(d * (1 - a) - 1e-9)) : 0; };
 /** Término provisorio: desde el inicio provisorio, la duración restante en días hábiles. */
-function fpFin(t) { if (!t.fp || (+t.avance || 0) >= 0.999 || t.dur == null || t.dur === '') return ''; const i = Cal.ci(dn(t.fp)), r = remDias(t); return Cal.iso(r > 0 ? i + r - 1 : i); }
+function fpCalc(t, C) {
+  t._fpi = ''; t._fpf = '';
+  if (t._sum || (+t.avance || 0) >= 0.999) return;
+  const hasDur = !(t.dur == null || t.dur === '');
+  if (t.fp && t.fpt) { t._fpi = t.fp; t._fpf = t.fpt; return; }             // ambas ingresadas
+  if (t.fp) { if (!hasDur) return; const i = Cal.ci(dn(t.fp)), r = remDias(t); t._fpi = t.fp; t._fpf = Cal.iso(r > 0 ? i + r - 1 : i); return; }
+  if (t.fpt) {                                                                  // solo término: el inicio es el último día en que puede partir
+    const r = Math.max(1, hasDur ? remDias(t) : 1), e = Cal.fi(dn(t.fpt)); let i = e - r + 1;
+    if (e >= C) i = Math.max(i, C);
+    t._fpi = Cal.iso(i); t._fpf = t.fpt;
+  }
+}
+const fpDur = t => Math.max(1, Cal.fi(dn(t._fpf)) - Cal.ci(dn(t._fpi)) + 1);
 const pisoGroup = t => t._piso !== '' ? 'Piso ' + t._piso : (t._par ? t._par.nombre : 'Sin piso');
 
 function schedule() {
@@ -528,6 +540,7 @@ function schedule() {
   // --- estado ---
   T.forEach(t => {
     const a = +t.avance || 0, p = t._prog || 0;
+    fpCalc(t, C);
     if (!t.start) t._est = 'Sin programar';
     else if (a >= 0.999) t._est = 'Terminada';
     else if (p >= 1) t._est = 'Debió terminar';
@@ -537,7 +550,10 @@ function schedule() {
     t._late = /Debió|Atrasada/.test(t._est);
     // DESPLAZADA: faena atrasada con inicio provisorio, mientras con su programa corrido a esa fecha NO vuelva a quedar atrasada
     t._desp = false;
-    if (t._late && !t._sum && t.fp) {
+    if (t._late && !t._sum && t.fpt) {
+      // con término tentativo: queda desplazada hasta que esa fecha pase sin terminar
+      if (dn(t.fpt) >= dn(S.project.fecha_corte || todayIso())) { t._desp = true; t._late = false; t._est = 'Desplazada'; }
+    } else if (t._late && !t._sum && t.fp) {
       const d2 = (t._EF ?? 0) - (t._ES ?? 0), ES2 = Cal.ci(dn(t.fp));
       const p2 = d2 > 0 ? clamp((C - ES2) / d2, 0, 1) : (C >= ES2 ? 1 : 0);
       if (!(p2 >= 1 || (p2 > 0 && a === 0) || (a > 0 && a + 0.1 < p2))) { t._desp = true; t._late = false; t._est = 'Desplazada'; }
@@ -551,7 +567,7 @@ function schedule() {
     }
   });
   // fecha provisoria = inicio provisorio de la faena atrasada → término provisorio = inicio + duración restante (días hábiles)
-  T.forEach(t => { t._fpf = ''; t._fpVar = null; if (t._sum || !t.fp) return; const r = fpFin(t); if (!r) return; t._fpf = r; if (t.finish) t._fpVar = Cal.fi(dn(r)) - Cal.fi(dn(t.finish)); });
+  T.forEach(t => { t._fpVar = null; if (t._sum || !t._fpf) return; if (t.finish) t._fpVar = Cal.fi(dn(t._fpf)) - Cal.fi(dn(t.finish)); });
   T.forEach(t => { if (t._sum) t._atraso = t.start ? Math.round(Math.max(0, (t._prog || 0) - (+t.avance || 0)) * (t.dur || 0) * 10) / 10 : 0; });
   // --- estadísticas ---
   const L = T.filter(t => !t._sum && t.start);
@@ -633,7 +649,7 @@ const COLS = [
   { k: 'estado', l: 'Estado', w: 100 },
   { k: 'atraso', l: 'Atraso', w: 56, r: 1 },
   { k: 'fp', l: 'Inicio prov.', w: 96, f: 'fp' },
-  { k: 'fpf', l: 'Término prov.', w: 92, r: 1 },
+  { k: 'fpf', l: 'Término prov.', w: 92, r: 1, f: 'fpt' },
   { k: 'var', l: 'Var. LB', w: 56, r: 1 },
 ];
 const gridTpl = COLS.map(c => c.w + 'px').join(' ');
@@ -669,11 +685,14 @@ function cellHtml(t, c) {
     case 'fp': {
       if (t._sum) return '';
       if (t.fp) { const venc = (+t.avance || 0) < 0.999 && t._late && dn(t.fp) < dn(S.project.fecha_corte || todayIso()); return `<span class="${venc ? 'neg' : ''}" title="${venc ? 'Fecha provisoria vencida' : 'Fecha provisoria para levantar la faena'}">${fmt(t.fp)}</span>`; }
+      if (t._fpi) return `<span class="muted" title="Inicio calculado a partir del término provisorio ingresado"><i>${fmt(t._fpi)}</i></span>`;
       return t._late ? '<span class="muted" title="Faena atrasada: ingresa una fecha provisoria">—</span>' : '';
     }
     case 'fpf': {
-      if (t._sum || !t._fpf) return '';
-      const v = t._fpVar; return `<span title="Inicio provisorio + ${remDias(t)} días hábiles restantes${v != null ? ` · ${v > 0 ? '+' : ''}${v} d háb. vs fin programado` : ''}">${fmt(t._fpf)}${v > 0 ? ` <small class="neg">+${v}</small>` : ''}</span>`;
+      if (t._sum) return '';
+      if (!t._fpf) return t._late ? '<span class="muted" title="Faena atrasada: doble clic para ingresar un término tentativo">—</span>' : '';
+      const v = t._fpVar, man = !!t.fpt;
+      return `<span title="${man ? 'Término provisorio ingresado (doble clic para cambiarlo)' : `Inicio provisorio + ${remDias(t)} días hábiles restantes (doble clic para fijar otra fecha)`}${v != null ? ` · ${v > 0 ? '+' : ''}${v} d háb. vs fin programado` : ''}">${fmt(t._fpf)}${man ? ' <small>✎</small>' : ''}${v > 0 ? ` <small class="neg">+${v}</small>` : ''}</span>`;
     }
     case 'atraso': return t._atraso > 0 ? `<span class="neg" title="Duración × (% programado al corte − % avance), en días con decimales">${String(t._atraso).replace('.', ',')} d</span>` : '';
     case 'var': return t._var == null ? '' : `<span class="${t._var > 0 ? 'neg' : ''}">${t._var > 0 ? '+' : ''}${t._var} d</span>`;
@@ -802,7 +821,7 @@ function renderGantt() {
       const w = Math.max(3, (e - s + 1) * ppd);
       bars += `<div class="bar ${crit}" data-u="${t.uid}" title="${tip}" style="left:${x(s)}px;width:${w}px;top:${y + 6}px"><div class="pg" style="width:${(+t.avance || 0) * 100}%"></div><div class="rs"></div><div class="lk"></div></div>`;
       let xe = x(s) + w;
-      if (t._fpf) { const ps = dn(t.fp), pe = dn(t._fpf); bars += `<div class="pv" title="${esc(`Provisorio: ${fmtL(t.fp)} → ${fmtL(t._fpf)} (${remDias(t)} d háb. restantes)`)}" style="left:${x(ps)}px;width:${Math.max(3, (pe - ps + 1) * ppd)}px;top:${y + 4}px"></div>`; xe = Math.max(xe, x(pe) + ppd); }
+      if (t._fpf && t._fpi) { const ps = dn(t._fpi), pe = dn(t._fpf); bars += `<div class="pv" title="${esc(`Provisorio: ${fmtL(t._fpi)} → ${fmtL(t._fpf)} (${remDias(t)} d háb. restantes)`)}" style="left:${x(ps)}px;width:${Math.max(3, (pe - ps + 1) * ppd)}px;top:${y + 4}px"></div>`; xe = Math.max(xe, x(pe) + ppd); }
       if (t.sub) bars += `<div class="blbl" style="left:${xe + 14}px;top:${y + 5}px">${esc(t.sub)}</div>`;
     }
   });
@@ -883,7 +902,7 @@ function renderEmpty() {
 /* =====================================================================
    HISTORIAL (deshacer / rehacer)
    ===================================================================== */
-const PERSIST = ['uid', 'nivel', 'nombre', 'piso', 'sub', 'dur', 'avance', 'preds', 'ct', 'cd', 'bls', 'blf', 'bld', 'notas', 'fp', 'start', 'finish'];
+const PERSIST = ['uid', 'nivel', 'nombre', 'piso', 'sub', 'dur', 'avance', 'preds', 'ct', 'cd', 'bls', 'blf', 'bld', 'notas', 'fp', 'fpt', 'start', 'finish'];
 const clean = t => { const o = {}; PERSIST.forEach(k => { o[k] = t[k]; }); return o; };
 const snapshot = () => JSON.stringify({ tasks: S.tasks.map(clean), project: S.project });
 function snap(keepSort) { if (!keepSort) S.sortK = null; if (!canEdit()) { toast('Tu acceso es de solo lectura'); throw new Error('RO'); } S.undo.push(snapshot()); if (S.undo.length > 60) S.undo.shift(); S.redo = []; }
@@ -910,7 +929,7 @@ const isTyping = () => { const a = document.activeElement; return !!a && /^(INPU
    Regla por campo: si solo cambió uno, gana ese cambio; si ambos cambiaron
    el mismo campo de la misma tarea, gana el mío y se informa.
    ===================================================================== */
-const MF = ['nivel', 'nombre', 'piso', 'sub', 'dur', 'avance', 'preds', 'ct', 'cd', 'bls', 'blf', 'bld', 'notas', 'fp'];
+const MF = ['nivel', 'nombre', 'piso', 'sub', 'dur', 'avance', 'preds', 'ct', 'cd', 'bls', 'blf', 'bld', 'notas', 'fp', 'fpt'];
 const PF = ['nombre', 'inicio', 'fecha_corte', 'config'];
 const fv = (t, f) => f === 'preds' ? JSON.stringify((t.preds || []).map(p => [p.u, p.t, p.l || 0])) : f === 'config' ? JSON.stringify(t.config || {}) : String(t[f] ?? '');
 const cloneT = t => { const o = clean(t); o.preds = (t.preds || []).map(p => Object.assign({}, p)); return o; };
@@ -1042,7 +1061,8 @@ function setField(t, f, v) {
     }
     case 'ct': t.ct = v; if (v === 'ASAP') t.cd = ''; break;
     case 'cd': t.cd = anyToIso(v); break;
-    case 'fp': { if (v === '' || v == null) { t.fp = ''; break; } const s = anyToIso(v); if (!s) { toast('Fecha no válida'); return false; } t.fp = s; break; }
+    case 'fp': { if (v === '' || v == null) { t.fp = ''; break; } const s = anyToIso(v); if (!s) { toast('Fecha no válida'); return false; } t.fp = s; if (t.fpt && dn(t.fpt) < dn(s)) { t.fpt = ''; toast('El término provisorio quedaba antes del inicio: se recalculó'); } break; }
+    case 'fpt': { if (v === '' || v == null) { t.fpt = ''; break; } const s = anyToIso(v); if (!s) { toast('Fecha no válida'); return false; } if (t.fp && dn(s) < dn(t.fp)) { toast('El término provisorio no puede ser anterior al inicio provisorio'); return false; } t.fpt = s; break; }
   }
   return true;
 }
@@ -1232,11 +1252,12 @@ function startEdit(uid, k) {
   switch (col.f) {
     case 'dur': val = t.dur ?? ''; break;
     case 'start': case 'finish': val = t[col.f] || ''; break;
+    case 'fpt': val = t.fpt || t._fpf || ''; break;
     case 'preds': val = predsText(t.preds); break;
     case 'avance': val = Math.round((+t.avance || 0) * 100); break;
     default: val = t[col.f] ?? '';
   }
-  const type = (col.f === 'start' || col.f === 'finish' || col.f === 'fp') ? 'date' : col.f === 'avance' ? 'number' : 'text';
+  const type = (col.f === 'start' || col.f === 'finish' || col.f === 'fp' || col.f === 'fpt') ? 'date' : col.f === 'avance' ? 'number' : 'text';
   const list = col.f === 'sub' ? ' list="dlSubs"' : '';
   cell.innerHTML = `<input type="${type}" value="${esc(val)}"${list}${type === 'number' ? ' min="0" max="100"' : ''}>`;
   if (col.f === 'sub') { let dl = $('#dlSubs'); if (!dl) { dl = document.createElement('datalist'); dl.id = 'dlSubs'; document.body.appendChild(dl); } dl.innerHTML = [...new Set(S.tasks.map(x => x.sub).filter(Boolean))].map(s => `<option value="${esc(s)}">`).join(''); }
@@ -1298,7 +1319,8 @@ function renderDrawer() {
     <div class="f2"><div class="f"><label>Restricción</label><select class="inp" id="dCt">${Object.entries(CT).map(([k, v]) => `<option value="${k}" ${t.ct === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="f"><label>Fecha restricción</label><input class="inp" id="dCd" type="date" value="${t.cd || ''}"></div></div>
     <div class="f2"><div class="f"><label>Inicio provisorio (faena atrasada)</label><input class="inp" id="dFp" type="date" value="${t.fp || ''}"></div>
-      <div class="f"><label>Término provisorio (calculado)</label><input class="inp" disabled value="${t._fpf ? fmtL(t._fpf) + ' · ' + remDias(t) + ' d háb. restantes' : '—'}"></div></div>
+      <div class="f"><label>Término provisorio (tentativo)</label><input class="inp" id="dFpt" type="date" value="${t.fpt || t._fpf || ''}"></div></div>
+    <div class="small muted" style="margin:-4px 0 8px">Si dejas solo el término, el inicio se calcula hacia atrás con los ${remDias(t)} d háb. restantes. Si solo pones el inicio, el término se calcula hacia adelante.</div>
     <div class="f"><label>Predecesoras (ej: 12;15CC+2d;20FF-1)</label><input class="inp" id="dPred" value="${esc(predsText(t.preds))}"></div>
     <div class="small muted" style="margin:-4px 0 10px">${(t.preds || []).map(p => { const q = S.byUid.get(p.u); return `${p.u} ${LT_ES[p.t]}${p.l ? (p.l > 0 ? '+' : '') + p.l + 'd' : ''} · ${esc(q?.nombre || '¿?')}${q && q._piso ? ' (P' + esc(q._piso) + ')' : ''}`; }).join('<br>') || 'Sin predecesoras'}</div>
     <div class="f"><label>Sucesoras</label><div class="small">${succ.map(s => `${s.uid} · ${esc(s.nombre)}${s._piso ? ' (P' + esc(s._piso) + ')' : ''}`).join('<br>') || '<span class="muted">—</span>'}</div></div>
@@ -1322,7 +1344,7 @@ function applyDrawer(uid) {
     ok = setField(t, 'dur', v('dDur')) && ok; ok = setField(t, 'avance', v('dAv') || 0) && ok;
     t.ct = v('dCt'); t.cd = t.ct === 'ASAP' ? '' : anyToIso(v('dCd'));
     if (t.ct !== 'ASAP' && !t.cd) { toast('La restricción requiere fecha'); t.ct = 'ASAP'; }
-    ok = setField(t, 'preds', v('dPred')) && ok; t.notas = v('dNotas'); ok = setField(t, 'fp', v('dFp') || '') !== false && ok;
+    ok = setField(t, 'preds', v('dPred')) && ok; t.notas = v('dNotas'); ok = setField(t, 'fp', v('dFp') || '') !== false && ok; { const ft = v('dFpt') || ''; if (ft !== (t.fpt || t._fpf || '')) ok = setField(t, 'fpt', ft) !== false && ok; }
   }
   markDirty(); recalc(); if (ok) toast('Tarea actualizada');
 }
@@ -1432,16 +1454,18 @@ function lookData() {
 }
 /** Celdas editables dentro del look-ahead: % Real y fecha provisoria (la pantalla imprime el valor como texto). */
 function lookInp(t, f) {
-  const txt = f === 'avance' ? pct(t.avance) : (t.fp ? fmt(t.fp) : '');
+  const txt = f === 'avance' ? pct(t.avance) : f === 'fpt' ? (t._fpf ? fmt(t._fpf) : '') : (t.fp ? fmt(t.fp) : '');
   if (!canEdit()) return txt;
-  const inp = f === 'avance'
+  const inp = f === 'fpt'
+    ? `<input class="inp lk noprint" type="date" data-lk="fpt" data-u="${t.uid}" value="${esc(t.fpt || t._fpf || '')}" style="width:128px;${t._late && !t._fpf ? 'border-color:var(--crit)' : ''}" title="Término provisorio (tentativo) de la faena atrasada">${t._fpVar > 0 ? `<small class="neg noprint"> +${t._fpVar}</small>` : ''}`
+    : f === 'avance'
     ? `<input class="inp lk noprint" type="number" min="0" max="100" step="5" data-lk="avance" data-u="${t.uid}" value="${Math.round((+t.avance || 0) * 100)}" style="width:58px" title="% de avance real (Enter para guardar y bajar a la siguiente)">`
     : `<input class="inp lk noprint" type="date" data-lk="fp" data-u="${t.uid}" value="${esc(t.fp || '')}" style="width:128px;${t._late && !t.fp ? 'border-color:var(--crit)' : ''}" title="Fecha provisoria para levantar la faena atrasada">`;
   return inp + `<span class="printonly">${txt}</span>`;
 }
 function lookEdit(el) {
   const f = el.dataset.lk, uid = +el.dataset.u, t = S.byUid.get(uid); if (!t) return;
-  const cur = f === 'avance' ? String(Math.round((+t.avance || 0) * 100)) : (t.fp || '');
+  const cur = f === 'avance' ? String(Math.round((+t.avance || 0) * 100)) : f === 'fpt' ? (t.fpt || t._fpf || '') : (t.fp || '');
   if (String(el.value) === cur) return;
   const sc = { y: window.scrollY, v: $('#view').scrollTop };
   try { snap(); } catch (e) { renderView(); return; }
@@ -1474,7 +1498,7 @@ function viewLook() {
     groups[k].forEach(t => {
       const s = dn(t.start), e = dn(t.finish);
       h += `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px;line-height:1.2">${esc(ctxPath(t))}</div>` : ''}${t._crit ? '<b style="color:var(--crit)">● </b>' : ''}${esc(t.nombre)}${group === 'piso' && t.sub ? ' <span class="muted">· ' + esc(t.sub) + '</span>' : ''}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${lookInp(t, 'avance')}</td><td>${pct(t._prog)}</td>
-      <td>${cellHtml(t, { k: 'estado' })}</td><td>${cellHtml(t, { k: 'atraso' })}</td><td>${lookInp(t, 'fp')}</td><td>${cellHtml(t, { k: 'fpf' })}</td>${days.map(d => `<td style="padding:4px 1px"><div style="height:12px;${d >= s && d <= e ? `background:${t._crit ? 'var(--crit)' : 'var(--bar)'};` : ''}"></div></td>`).join('')}</tr>`;
+      <td>${cellHtml(t, { k: 'estado' })}</td><td>${cellHtml(t, { k: 'atraso' })}</td><td>${lookInp(t, 'fp')}</td><td>${lookInp(t, 'fpt')}</td>${days.map(d => `<td style="padding:4px 1px"><div style="height:12px;${d >= s && d <= e ? `background:${t._crit ? 'var(--crit)' : 'var(--bar)'};` : ''}"></div></td>`).join('')}</tr>`;
     });
   });
   return h + '</table></div><p class="small muted">● = ruta crítica. Incluye actividades atrasadas aunque su fin sea anterior a la semana actual.</p></div>';
@@ -1483,7 +1507,7 @@ function copyLookText() {
   const { weeks, mon, end, groups } = lookData();
   let s = `*${S.project.nombre} — Look-ahead ${weeks} semanas*\n${fmtL(isoOf(mon))} al ${fmtL(isoOf(end))}\n`;
   Object.keys(groups).sort().forEach(k => {
-    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late || t._desp ? (t._desp ? ' 🟡 ' : ' ⚠️ ') + t._est + (t.fp ? ' · prov. ' + fmt(t.fp) + (t._fpf ? ' → ' + fmt(t._fpf) : '') : '') : ''}`).join('\n') + '\n';
+    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late || t._desp ? (t._desp ? ' 🟡 ' : ' ⚠️ ') + t._est + (t._fpi ? ' · prov. ' + fmt(t._fpi) + (t._fpf ? ' → ' + fmt(t._fpf) : '') : '') : ''}`).join('\n') + '\n';
   });
   navigator.clipboard.writeText(s).then(() => toast('Copiado al portapapeles'), () => { prompt('Copia el texto:', s); });
 }
@@ -1517,13 +1541,13 @@ function curve(useBase) {
 }
 /** Simulación: ¿qué pasa si las faenas con inicio provisorio parten ese día con su duración restante? Corre el CPM sobre una copia y compara con el programa vigente. */
 function simFp() {
-  const F = S.tasks.filter(t => !t._sum && t.fp && t._fpf);
+  const F = S.tasks.filter(t => !t._sum && t._fpi && t._fpf);
   if (!F.length) return null;
   const base = new Map(S.tasks.map(t => [t.uid, { finish: t.finish, crit: t._crit }]));
   const saved = { tasks: S.tasks, byUid: S.byUid, stats: S.stats };
   const clone = S.tasks.map(t => { const c = {}; Object.keys(t).forEach(k => { if (k[0] !== '_') c[k] = t[k]; }); c.preds = (t.preds || []).map(p => Object.assign({}, p)); return c; });
   const cu = new Map(clone.map(c => [c.uid, c]));
-  F.forEach(t => { const c = cu.get(t.uid); c.dur = remDias(t); c.ct = 'SNET'; c.cd = t.fp; });
+  F.forEach(t => { const c = cu.get(t.uid); c.dur = fpDur(t); c.ct = 'SNET'; c.cd = t._fpi; });
   let out;
   try {
     S.tasks = clone; schedule();
@@ -1545,7 +1569,7 @@ function simFp() {
   return out;
 }
 function viewFpImpact() {
-  const sinFp = S.tasks.filter(t => !t._sum && t._late && !t.fp).length;
+  const sinFp = S.tasks.filter(t => !t._sum && t._late && !t._fpi).length;
   const r = simFp();
   if (!r) return `<div class="card"><h3>Impacto de fechas provisorias</h3><p class="small muted">Ninguna faena tiene inicio provisorio. Ingrésalo en la columna "Inicio prov." del Gantt, en el look-ahead o desde el celular para ver aquí cómo mueve el programa.${sinFp ? ` Hay <b>${sinFp}</b> faenas atrasadas sin fecha provisoria.` : ''}</p></div>`;
   const by = S.byUid, nm = u => { const t = by.get(u); return t ? `${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}` : u; };
@@ -1561,7 +1585,7 @@ function viewFpImpact() {
     <div class="kpi"><div class="v" style="color:${r.hitos.length ? 'var(--crit)' : ''}">${r.hitos.length}</div><div class="l">Hitos desplazados</div></div>
     <div class="kpi"><div class="v" style="color:${sinFp ? 'var(--warn)' : ''}">${sinFp}</div><div class="l">Atrasadas sin fecha provisoria</div></div></div>
   <h4 style="margin:6px 0">Qué genera cada fecha provisoria</h4><div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Fin programado</th><th>Inicio prov.</th><th>Término prov.</th><th>Desfase propio (d háb.)</th><th>Arrastra</th><th>Máx. desplazamiento</th><th>Ruta crítica</th></tr>
-  ${r.per.map(x => `<tr><td>${x.t.uid}</td><td>${esc(x.t._piso)}</td><td>${nm(x.t.uid)}</td><td>${esc(x.t.sub)}</td><td>${fmt(x.t.finish)}</td><td>${fmt(x.t.fp)}${x.start && x.start > x.t.fp ? `<div class="small" style="color:var(--warn)">parte ${fmt(x.start)} por predecesoras</div>` : ''}</td><td>${fmt(x.fin)}</td><td>${dTxt(x.own)}</td><td>${x.n ? x.n + ' act.' : '—'}</td><td>${x.max ? dTxt(x.max) : '—'}</td><td>${x.crit ? (r.dEnd > 0 ? '<b class="neg">Sí — mueve el término</b>' : '<b>Sí</b>') : '—'}</td></tr>`).join('')}</table></div>
+  ${r.per.map(x => `<tr><td>${x.t.uid}</td><td>${esc(x.t._piso)}</td><td>${nm(x.t.uid)}</td><td>${esc(x.t.sub)}</td><td>${fmt(x.t.finish)}</td><td>${fmt(x.t._fpi)}${x.start && x.start > x.t._fpi ? `<div class="small" style="color:var(--warn)">parte ${fmt(x.start)} por predecesoras</div>` : ''}</td><td>${fmt(x.fin)}</td><td>${dTxt(x.own)}</td><td>${x.n ? x.n + ' act.' : '—'}</td><td>${x.max ? dTxt(x.max) : '—'}</td><td>${x.crit ? (r.dEnd > 0 ? '<b class="neg">Sí — mueve el término</b>' : '<b>Sí</b>') : '—'}</td></tr>`).join('')}</table></div>
   ${mv.length ? `<h4 style="margin:14px 0 6px">Actividades desplazadas${r.moved.length > mv.length ? ` (40 de ${r.moved.length})` : ''}</h4><div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Fin vigente</th><th>Fin con prov.</th><th>Desplazamiento (d háb.)</th><th>Originado por</th></tr>
   ${mv.map(m => { const t = by.get(m.uid); return `<tr><td>${m.uid}</td><td>${esc(t._piso)}</td><td>${+t.dur === 0 ? '◆ ' : ''}${nm(m.uid)}</td><td>${esc(t.sub)}</td><td>${fmt(t.finish)}</td><td>${fmt(m.fin)}</td><td>${dTxt(m.d)}${m.crit ? ' <span class="neg small">crítica</span>' : ''}</td><td class="small">${(r.origin.get(m.uid) || []).slice(0, 3).map(u => `${u} · ${esc(by.get(u).nombre)}${by.get(u)._piso !== '' ? ' (P' + esc(by.get(u)._piso) + ')' : ''}`).join('<br>')}</td></tr>`; }).join('')}</table></div>` : '<p class="small muted">Las fechas provisorias no desplazan otras actividades (sus sucesoras tienen holgura suficiente o no tienen sucesoras).</p>'}
   </div>`;
@@ -1593,7 +1617,7 @@ function viewAvance() {
   <div class="card"><h3>Curva S</h3><span class="lgd"><i style="background:var(--bar)"></i>Programa actual</span>${fB ? '<span class="lgd"><i style="background:var(--base)"></i>Línea base</span>' : '<span class="lgd muted">(guarda una línea base para comparar)</span>'}<span class="lgd"><i style="background:var(--accent);width:8px;border-radius:50%"></i>Avance real al corte</span>${svg}</div>
   ${viewFpImpact()}
   <div class="card"><h3>Atrasadas al corte (${s.late})${s.desp ? ` · Desplazadas (${s.desp})` : ''}</h3><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th><th>Inicio prov.</th><th>Término prov.</th></tr>
-  ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td><td>${t.fp ? fmt(t.fp) : '<span class="muted">—</span>'}</td><td>${cellHtml(t, { k: 'fpf' })}</td></tr>`).join('')}</table></div>`;
+  ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td><td>${t._fpi ? fmt(t._fpi) : '<span class="muted">—</span>'}</td><td>${cellHtml(t, { k: 'fpf' })}</td></tr>`).join('')}</table></div>`;
 }
 function viewCal() {
   const p = S.project;
@@ -1686,7 +1710,7 @@ function taskToRow(t) {
   return {
     uid: t.uid, nivel: t.nivel, nombre: t.nombre, piso: t.piso ?? '', subcontrato: t.sub || '', duracion: t.dur ?? '',
     inicio: t.start || '', fin: t.finish || '', avance: +t.avance || 0, predecesoras: predsText(t.preds), restriccion: t.ct || 'ASAP',
-    fecha_restriccion: t.cd || '', lb_inicio: t.bls || '', lb_fin: t.blf || '', lb_duracion: t.bld ?? '', notas: t.notas || '', fecha_provisoria: t.fp || '',
+    fecha_restriccion: t.cd || '', lb_inicio: t.bls || '', lb_fin: t.blf || '', lb_duracion: t.bld ?? '', notas: t.notas || '', fecha_provisoria: t.fp || '', fin_provisorio: t.fpt || '',
     hito: +t.dur === 0 && !t._sum, resumen: !!t._sum, critica: !!t._crit, holgura: t._TF ?? '',
   };
 }
@@ -1697,7 +1721,7 @@ function rowToTask(r) {
     dur: dv === '' || dv == null ? null : +dv,
     avance: +r.avance || 0, preds: Array.isArray(r.preds) ? r.preds : parsePreds(r.predecesoras).preds, ct: r.restriccion || r.ct || 'ASAP',
     cd: anyToIso(r.fecha_restriccion || r.cd), bls: anyToIso(r.lb_inicio || r.bls), blf: anyToIso(r.lb_fin || r.blf), bld: r.lb_duracion ?? r.bld ?? '',
-    notas: r.notas || '', fp: anyToIso(r.fecha_provisoria || r.fp), start: anyToIso(r.inicio || r.start), finish: anyToIso(r.fin || r.finish),
+    notas: r.notas || '', fp: anyToIso(r.fecha_provisoria || r.fp), fpt: anyToIso(r.fin_provisorio || r.fpt), start: anyToIso(r.inicio || r.start), finish: anyToIso(r.fin || r.finish),
   };
 }
 async function loadProjects(selectId) {
