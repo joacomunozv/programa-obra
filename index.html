@@ -92,6 +92,7 @@ button{cursor:pointer}
 .est{font-size:11px;padding:1px 6px;border-radius:9px;background:var(--line2)}
 .est.late{background:rgba(214,69,59,.14);color:var(--crit)}
 .est.run{background:rgba(91,143,209,.16);color:var(--bar-prog)}
+.est.desp{background:#f7d94c;color:#5c4500;font-weight:600}
 .est.done{background:rgba(31,138,76,.14);color:var(--ok)}
 .neg{color:var(--crit);font-weight:600}
 /* ---------- gantt ---------- */
@@ -109,6 +110,7 @@ button{cursor:pointer}
 .bar .pg{position:absolute;left:0;top:5px;height:4px;background:var(--bar-prog);border-radius:2px}
 .bar.crit{background:var(--crit)}
 .bar.crit .pg{background:var(--crit-prog)}
+.bar.desp{background:#f2c200}.bar.desp .pg{background:#8a6a00}
 .bar .rs{position:absolute;right:-3px;top:0;width:8px;height:100%;cursor:ew-resize}
 .bar .lk{position:absolute;right:-12px;top:3px;width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted);background:var(--panel);opacity:0;cursor:crosshair}
 .bar:hover .lk{opacity:1}
@@ -259,7 +261,7 @@ body.isadmin .admin-only{display:inline-flex!important}
     <select class="inp" id="fPiso"><option value="">Todos los pisos</option></select>
     <select class="inp" id="fSub"><option value="">Todos los subcontratos</option></select>
     <select class="inp" id="fEst">
-      <option value="">Todas</option><option value="crit">Ruta crítica</option><option value="late">Atrasadas</option>
+      <option value="">Todas</option><option value="crit">Ruta crítica</option><option value="late">Atrasadas</option><option value="desp">Desplazadas</option>
       <option value="run">En curso</option><option value="next3">Próximas 3 semanas</option><option value="todo">Por iniciar</option>
       <option value="done">Terminadas</option><option value="unsch">Sin programar</option><option value="warn">Con advertencias</option>
     </select>
@@ -533,6 +535,13 @@ function schedule() {
     else if (a > 0) t._est = a + 0.1 < p ? 'Atrasada' : 'En curso';
     else t._est = 'Por iniciar';
     t._late = /Debió|Atrasada/.test(t._est);
+    // DESPLAZADA: faena atrasada con inicio provisorio, mientras con su programa corrido a esa fecha NO vuelva a quedar atrasada
+    t._desp = false;
+    if (t._late && !t._sum && t.fp) {
+      const d2 = (t._EF ?? 0) - (t._ES ?? 0), ES2 = Cal.ci(dn(t.fp));
+      const p2 = d2 > 0 ? clamp((C - ES2) / d2, 0, 1) : (C >= ES2 ? 1 : 0);
+      if (!(p2 >= 1 || (p2 > 0 && a === 0) || (a > 0 && a + 0.1 < p2))) { t._desp = true; t._late = false; t._est = 'Desplazada'; }
+    }
     t._var = (t.blf && t.finish) ? Cal.fi(dn(t.finish)) - Cal.fi(dn(t.blf)) : null;
     // atraso (días, con decimales) = duración × (% programado al corte − % avance real)
     if (!t._sum) {
@@ -550,7 +559,7 @@ function schedule() {
   L.forEach(t => { const kw = Math.max(1, t._EF - t._ES); w += kw; a += kw * (+t.avance || 0); pr += kw * (t._prog || 0); });
   S.stats = {
     n: T.filter(t => !t._sum).length, start: L.map(t => t.start).sort()[0] || '', finish: L.map(t => t.finish).sort().pop() || '',
-    real: w ? a / w : 0, prog: w ? pr / w : 0, crit: L.filter(t => t._crit).length, late: L.filter(t => t._late).length,
+    real: w ? a / w : 0, prog: w ? pr / w : 0, crit: L.filter(t => t._crit).length, late: L.filter(t => t._late).length, desp: L.filter(t => t._desp).length,
     unsch: T.filter(t => !t._sum && !t.start).length, warn: T.filter(t => t._warn).length,
   };
 }
@@ -573,6 +582,7 @@ function computeVisible() {
     switch (f.est) {
       case 'crit': return t._crit;
       case 'late': return t._late;
+      case 'desp': return t._desp;
       case 'run': return t._est === 'En curso' || t._est === 'Atrasada';
       case 'todo': return t._est === 'Por iniciar';
       case 'done': return t._est === 'Terminada';
@@ -653,12 +663,12 @@ function cellHtml(t, c) {
     case 'tf': return t._TF == null || t._TF > 1e8 ? '' : `<span class="${t._TF < 0 ? 'neg' : ''}">${t._TF} d</span>`;
     case 'estado': {
       if (!t.start) return '<span class="est">Sin programar</span>';
-      const cls = t._late ? 'late' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
+      const cls = t._late ? 'late' : t._desp ? 'desp' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
       return `<span class="est ${cls}">${t._est}</span>`;
     }
     case 'fp': {
       if (t._sum) return '';
-      if (t.fp) { const venc = (+t.avance || 0) < 0.999 && dn(t.fp) < dn(S.project.fecha_corte || todayIso()); return `<span class="${venc ? 'neg' : ''}" title="${venc ? 'Fecha provisoria vencida' : 'Fecha provisoria para levantar la faena'}">${fmt(t.fp)}</span>`; }
+      if (t.fp) { const venc = (+t.avance || 0) < 0.999 && t._late && dn(t.fp) < dn(S.project.fecha_corte || todayIso()); return `<span class="${venc ? 'neg' : ''}" title="${venc ? 'Fecha provisoria vencida' : 'Fecha provisoria para levantar la faena'}">${fmt(t.fp)}</span>`; }
       return t._late ? '<span class="muted" title="Faena atrasada: ingresa una fecha provisoria">—</span>' : '';
     }
     case 'fpf': {
@@ -780,7 +790,7 @@ function renderGantt() {
     const y = i * RH;
     if (!t.start) return;
     const s = dn(t.start), e = dn(t.finish);
-    const crit = S.showCrit && t._crit ? 'crit' : '';
+    const crit = (S.showCrit && t._crit ? 'crit' : '') + (t._desp ? ' desp' : '');
     const tip = esc(`${t.uid} · ${t.nombre}\n${fmtL(t.start)} → ${fmtL(t.finish)} (${t.dur} d)\nAvance ${pct(t.avance)} · Holgura ${t._TF ?? '-'} d${t.sub ? '\n' + t.sub : ''}`);
     if (S.showBase && t.bls && t.blf && !t._sum) bars += `<div class="bl" style="left:${x(dn(t.bls))}px;width:${(dn(t.blf) - dn(t.bls) + 1) * ppd}px;top:${y + 19}px"></div>`;
     if (t._sum) {
@@ -840,7 +850,7 @@ function renderStatus() {
   const s = S.stats;
   $('#status').innerHTML = S.project ? `<span><b>${s.n}</b> tareas</span><span>Inicio <b>${fmtL(s.start)}</b></span><span>Fin <b>${fmtL(s.finish)}</b></span>
     <span>Corte <b>${fmtL(S.project.fecha_corte || todayIso())}</b></span><span>Avance real <b>${pct(s.real)}</b></span><span>Programado <b>${pct(s.prog)}</b></span>
-    <span>Críticas <b>${s.crit}</b></span><span>Atrasadas <b style="color:${s.late ? 'var(--crit)' : ''}">${s.late}</b></span>
+    <span>Críticas <b>${s.crit}</b></span><span>Atrasadas <b style="color:${s.late ? 'var(--crit)' : ''}">${s.late}</b></span>${s.desp ? `<span>Desplazadas <b style="color:#b38600">${s.desp}</b></span>` : ''}
     ${s.unsch ? `<span>Sin programar <b>${s.unsch}</b></span>` : ''}${s.warn ? `<span style="color:var(--warn)">⚠ ${s.warn} advertencias</span>` : ''}
     <span class="hide-m">${S.filterActive ? 'Filtro activo · ' + S.visAll.filter(t => !t._sum).length + ' visibles' : ''}</span>` : '';
 }
@@ -1414,7 +1424,7 @@ function leavesVisible() { const vis = new Set(S.visAll || S.vis); return S.task
 function lookData() {
   const weeks = +LS.get('po_lw_weeks', 3), group = LS.get('po_lw_group', 'sub');
   const C = dn(S.project.fecha_corte || todayIso()); const mon = C - (dowOf(C) + 6) % 7; const end = mon + weeks * 7 - 1;
-  const rows = leavesVisible().filter(t => (+t.avance || 0) < 1 && dn(t.start) <= end && (dn(t.finish) >= mon || t._late));
+  const rows = leavesVisible().filter(t => (+t.avance || 0) < 1 && dn(t.start) <= end && (dn(t.finish) >= mon || t._late || t._desp));
   const key = t => group === 'piso' ? pisoGroup(t) : (t.sub || 'Sin subcontrato');
   const groups = {};
   rows.sort((a, b) => a.start.localeCompare(b.start) || pisoCmp(a._piso, b._piso)).forEach(t => { (groups[key(t)] = groups[key(t)] || []).push(t); });
@@ -1473,7 +1483,7 @@ function copyLookText() {
   const { weeks, mon, end, groups } = lookData();
   let s = `*${S.project.nombre} — Look-ahead ${weeks} semanas*\n${fmtL(isoOf(mon))} al ${fmtL(isoOf(end))}\n`;
   Object.keys(groups).sort().forEach(k => {
-    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late ? ' ⚠️ ' + t._est + (t.fp ? ' · prov. ' + fmt(t.fp) + (t._fpf ? ' → ' + fmt(t._fpf) : '') : '') : ''}`).join('\n') + '\n';
+    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late || t._desp ? (t._desp ? ' 🟡 ' : ' ⚠️ ') + t._est + (t.fp ? ' · prov. ' + fmt(t.fp) + (t._fpf ? ' → ' + fmt(t._fpf) : '') : '') : ''}`).join('\n') + '\n';
   });
   navigator.clipboard.writeText(s).then(() => toast('Copiado al portapapeles'), () => { prompt('Copia el texto:', s); });
 }
@@ -1572,16 +1582,17 @@ function viewAvance() {
     <path d="${line(fP)}" fill="none" stroke="var(--bar)" stroke-width="2.2"/>
     ${C >= pts[0] && C <= pts[pts.length - 1] ? `<line x1="${X(C)}" x2="${X(C)}" y1="${pt}" y2="${Hd - pb}" stroke="var(--corte)" stroke-dasharray="3 3"/>` : ''}
     <circle cx="${X(C)}" cy="${Y(s.real)}" r="5" fill="var(--accent)"/><text x="${X(C) + 8}" y="${Y(s.real) - 6}" font-size="12" font-weight="600" fill="var(--accent)">Real ${pct(s.real)}</text></svg>`;
-  const lateRows = S.tasks.filter(t => !t._sum && t._late).sort((x, y) => x.finish.localeCompare(y.finish)).slice(0, 40);
+  const lateRows = S.tasks.filter(t => !t._sum && (t._late || t._desp)).sort((x, y) => x.finish.localeCompare(y.finish)).slice(0, 40);
   return `<div class="kpis"><div class="kpi"><div class="v">${pct(s.real)}</div><div class="l">Avance real (ponderado por duración)</div></div>
     <div class="kpi"><div class="v">${pct(s.prog)}</div><div class="l">Programado al corte</div></div>
     <div class="kpi"><div class="v" style="color:${s.real < s.prog ? 'var(--crit)' : 'var(--ok)'}">${s.real - s.prog >= 0 ? '+' : ''}${Math.round((s.real - s.prog) * 100)}%</div><div class="l">Desviación</div></div>
     <div class="kpi"><div class="v">${fmtL(s.finish)}</div><div class="l">Término proyectado</div></div>
     <div class="kpi"><div class="v" style="color:${s.late ? 'var(--crit)' : ''}">${s.late}</div><div class="l">Tareas atrasadas</div></div>
+    <div class="kpi"><div class="v" style="color:#b38600">${s.desp}</div><div class="l">Tareas desplazadas</div></div>
     <div class="kpi"><div class="v">${s.crit}</div><div class="l">Tareas críticas</div></div></div>
   <div class="card"><h3>Curva S</h3><span class="lgd"><i style="background:var(--bar)"></i>Programa actual</span>${fB ? '<span class="lgd"><i style="background:var(--base)"></i>Línea base</span>' : '<span class="lgd muted">(guarda una línea base para comparar)</span>'}<span class="lgd"><i style="background:var(--accent);width:8px;border-radius:50%"></i>Avance real al corte</span>${svg}</div>
   ${viewFpImpact()}
-  <div class="card"><h3>Atrasadas al corte (${s.late})</h3><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th><th>Inicio prov.</th><th>Término prov.</th></tr>
+  <div class="card"><h3>Atrasadas al corte (${s.late})${s.desp ? ` · Desplazadas (${s.desp})` : ''}</h3><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th><th>Inicio prov.</th><th>Término prov.</th></tr>
   ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td><td>${t.fp ? fmt(t.fp) : '<span class="muted">—</span>'}</td><td>${cellHtml(t, { k: 'fpf' })}</td></tr>`).join('')}</table></div>`;
 }
 function viewCal() {
