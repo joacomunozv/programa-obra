@@ -174,7 +174,7 @@ async function call(action, payload = {}) {
 function rowToTask(r) {
   const dv = r.duracion ?? r.dur;
   return { uid: +r.uid, nivel: +r.nivel || 1, nombre: String(r.nombre ?? ''), piso: r.piso ?? '', sub: r.subcontrato || r.sub || '',
-    dur: dv === '' || dv == null ? null : +dv, avance: +r.avance || 0, notas: r.notas || '', fp: anyToIso(r.fecha_provisoria || r.fp),
+    dur: dv === '' || dv == null ? null : +dv, avance: +r.avance || 0, notas: r.notas || '', fp: anyToIso(r.fecha_provisoria || r.fp), fpt: anyToIso(r.fin_provisorio || r.fpt),
     start: anyToIso(r.inicio || r.start), finish: anyToIso(r.fin || r.finish) };
 }
 
@@ -236,21 +236,30 @@ function calc1(t) {
   t._late = /Debió|Atrasada/.test(t._est);
   // DESPLAZADA: atrasada con inicio provisorio, mientras con su programa corrido a esa fecha no vuelva a quedar atrasada
   t._desp = false;
-  if (t._late && t.fp && dn(t.fp)) {
+  fpCalc(t, C);
+  if (t._late && t.fpt && dn(t.fpt)) {
+    if (dn(t.fpt) >= dn((S.project && S.project.fecha_corte) || todayIso())) { t._desp = true; t._late = false; t._est = 'Desplazada'; }
+  } else if (t._late && t.fp && dn(t.fp)) {
     const ES2 = Cal.ci(dn(t.fp)), p2 = dd > 0 ? clamp((C - ES2) / dd, 0, 1) : (C >= ES2 ? 1 : 0);
     if (!(p2 >= 1 || (p2 > 0 && a === 0) || (a > 0 && a + 0.1 < p2))) { t._desp = true; t._late = false; t._est = 'Desplazada'; }
   }
   t._atraso = Math.round(atr * 10) / 10;
-  t._fpf = fpFin(t);
 }
 /** Inicio provisorio + duración restante (días hábiles) = término provisorio. */
 const remDias = t => { const d = Math.max(0, Math.round(+t.dur || 0)), a = +t.avance || 0; return a >= 0.999 ? 0 : d > 0 ? Math.max(1, Math.ceil(d * (1 - a) - 1e-9)) : 0; };
-function fpFin(t) { if (!t.fp || (+t.avance || 0) >= 0.999 || t.dur == null || t.dur === '') return ''; const i = Cal.ci(dn(t.fp)), r = remDias(t); return Cal.iso(r > 0 ? i + r - 1 : i); }
+function fpCalc(t, C) {
+  t._fpi = ''; t._fpf = '';
+  if ((+t.avance || 0) >= 0.999) return;
+  const hasDur = !(t.dur == null || t.dur === '');
+  if (t.fp && t.fpt) { t._fpi = t.fp; t._fpf = t.fpt; return; }
+  if (t.fp) { if (!hasDur) return; const i = Cal.ci(dn(t.fp)), r = remDias(t); t._fpi = t.fp; t._fpf = Cal.iso(r > 0 ? i + r - 1 : i); return; }
+  if (t.fpt) { const r = Math.max(1, hasDur ? remDias(t) : 1), e = Cal.fi(dn(t.fpt)); let i = e - r + 1; if (e >= C) i = Math.max(i, C); t._fpi = Cal.iso(i); t._fpf = t.fpt; }
+}
 
 /* ---------- Carga de datos (con caché local para abrir sin señal) ---------- */
 function saveCache() {
   if (!S.pid) return;
-  const slim = S.tasks.map(t => ({ uid: t.uid, nivel: t.nivel, nombre: t.nombre, piso: t.piso, sub: t.sub, dur: t.dur, avance: t.avance, notas: t.notas, fp: t.fp, start: t.start, finish: t.finish }));
+  const slim = S.tasks.map(t => ({ uid: t.uid, nivel: t.nivel, nombre: t.nombre, piso: t.piso, sub: t.sub, dur: t.dur, avance: t.avance, notas: t.notas, fp: t.fp, fpt: t.fpt, start: t.start, finish: t.finish }));
   LS.set('pm_data_' + S.pid, { project: S.project, tasks: slim, feriados: S.feriados, at: Date.now() });
 }
 let _sc; const saveCacheSoon = () => { clearTimeout(_sc); _sc = setTimeout(saveCache, 800); };
@@ -266,6 +275,7 @@ function overlayQueue() {
     const t = by.get(o.uid); if (!t) return;
     if (o.avance !== undefined) t.avance = o.avance;
     if (o.fp !== undefined) t.fp = o.fp;
+    if (o.fpt !== undefined) t.fpt = o.fpt;
     if (o.nota) t.notas = (t.notas ? t.notas + ' | ' : '') + o._nl;
   });
 }
@@ -307,12 +317,12 @@ async function flush() {
   const pid = S.queue[0].pid, batch = S.queue.filter(o => o.pid === pid).slice(0, 50); batch.forEach(o => { o.sending = true; });
   let ok = false;
   try {
-    const j = await call('patchTasks', { id: pid, patches: batch.map(o => ({ uid: o.uid, avance: o.avance, fecha_provisoria: o.fp, nota: o.nota })) });
+    const j = await call('patchTasks', { id: pid, patches: batch.map(o => ({ uid: o.uid, avance: o.avance, fecha_provisoria: o.fp, fin_provisorio: o.fpt, nota: o.nota })) });
     S.queue = S.queue.filter(o => !batch.includes(o)); ok = true; S.err = '';
     if (pid === S.pid) (j.tareas || []).forEach(r => {
       if (S.queue.some(o => o.pid === pid && o.uid === +r.uid)) return;
       const t = S.byUid.get(+r.uid); if (!t) return;
-      t.avance = +r.avance || 0; t.fp = anyToIso(r.fecha_provisoria); t.notas = r.notas || ''; calc1(t);
+      t.avance = +r.avance || 0; t.fp = anyToIso(r.fecha_provisoria); t.fpt = anyToIso(r.fin_provisorio); t.notas = r.notas || ''; calc1(t);
     });
     S.lastSync = Date.now(); LS.set('pm_sync', S.lastSync); saveCacheSoon();
   } catch (e) {
@@ -342,10 +352,21 @@ function setAvance(uid, pctv, quiet) {
 function setFp(uid, iso, quiet) {
   const t = S.byUid.get(uid); if (!t || !canEdit()) return;
   const from = t.fp || ''; iso = iso || ''; if (from === iso) return;
-  t.fp = iso; t._fpf = fpFin(t); enqueue({ uid, fp: iso }); saveCacheSoon();
+  t.fp = iso; const q = { uid, fp: iso };
+  if (iso && t.fpt && dn(t.fpt) < dn(iso)) { t.fpt = ''; q.fpt = ''; }
+  calc1(t); enqueue(q); saveCacheSoon();
   logEdit(t, iso ? 'reinicio provisorio ' + fmt(iso) + (t._fpf ? ' → término ' + fmt(t._fpf) : '') : 'fecha provisoria borrada');
   updateCard(uid);
   if (!quiet) toast(iso ? 'Inicio prov. ' + fmt(iso) + (t._fpf ? ' → término ' + fmt(t._fpf) : '') : 'Fecha provisoria borrada', () => setFp(uid, from, true));
+}
+function setFpt(uid, iso, quiet) {
+  const t = S.byUid.get(uid); if (!t || !canEdit()) return;
+  const from = t.fpt || ''; iso = iso || ''; if (from === iso) return;
+  if (iso && t.fp && dn(iso) < dn(t.fp)) { toast('El término no puede ser anterior al inicio provisorio'); updateCard(uid); return; }
+  t.fpt = iso; calc1(t); enqueue({ uid, fpt: iso }); saveCacheSoon();
+  logEdit(t, iso ? 'término provisorio ' + fmt(iso) : 'término provisorio borrado');
+  updateCard(uid);
+  if (!quiet) toast(iso ? 'Término prov. ' + fmt(iso) : 'Término provisorio borrado', () => setFpt(uid, from, true));
 }
 function addNota(uid, txt) {
   const t = S.byUid.get(uid); txt = (txt || '').replace(/\s+/g, ' ').trim(); if (!t || !txt || !canEdit()) return false;
@@ -386,8 +407,8 @@ function card(t) {
   const open = S.open === t.uid, a = Math.round(t.avance * 100), p = Math.round(t._prog * 100);
   const cls = t._late ? 'late' : t._desp ? 'desp' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
   const ctx = ctxPath(t);
-  const venc = t.fp && t.avance < 0.999 && t._late && dn(t.fp) < dn(S.project.fecha_corte || todayIso());
-  const fpTxt = t.fp ? `<span class="${venc ? 'neg' : 'nums'}">Prov. ${fmt(t.fp)}${t._fpf ? ' → ' + fmt(t._fpf) : ''}${venc ? ' (vencida)' : ''}</span>` : (t._late ? '<span class="pill warn">Sin fecha prov.</span>' : '');
+  const vd = t.fpt || t.fp, venc = vd && t.avance < 0.999 && t._late && dn(vd) < dn(S.project.fecha_corte || todayIso());
+  const fpTxt = t._fpi ? `<span class="${venc ? 'neg' : 'nums'}">Prov. ${fmt(t._fpi)}${t._fpf ? ' → ' + fmt(t._fpf) : ''}${venc ? ' (vencida)' : ''}</span>` : (t._late ? '<span class="pill warn">Sin fecha prov.</span>' : '');
   return `<article class="card ${cls} ${open ? 'open' : ''}" data-u="${t.uid}">
     <div class="hd" data-act="toggle">
       ${ctx ? `<div class="ctx">${esc(ctx)}</div>` : ''}
@@ -407,9 +428,12 @@ function detail(t) {
   return `<div class="det">
     ${ro ? '' : `<div><label>Avance real: <span class="big" id="sv${t.uid}">${a}%</span></label>
       <input type="range" min="0" max="100" step="5" value="${a}" data-act="slider" data-u="${t.uid}"></div>
-    <div><label>Inicio provisorio (cuándo se retoma la faena)${t._fpf ? ` · término prov. <b>${fmt(t._fpf)}</b> (${remDias(t)} d háb. restantes)` : ''}</label>
+    <div><label>Inicio provisorio (cuándo se retoma la faena)</label>
       <input type="date" value="${esc(t.fp || '')}" data-act="fp" data-u="${t.uid}">
       <div class="chips"><button data-act="fpq" data-d="${nw(1)}">Mañana</button><button data-act="fpq" data-d="${nw(3)}">+3 días háb.</button><button data-act="fpq" data-d="${nw(5)}">+1 semana</button>${t.fp ? '<button class="dan" data-act="fpq" data-d="">Borrar</button>' : ''}</div></div>
+    <div><label>Término provisorio (fecha tentativa de término)${t._fpf && !t.fpt ? ` · calculado con ${remDias(t)} d háb. restantes` : ''}</label>
+      <input type="date" value="${esc(t.fpt || t._fpf || '')}" data-act="fpt" data-u="${t.uid}">
+      ${t.fpt ? '<div class="chips"><button class="dan" data-act="fptq" data-d="">Borrar término</button></div>' : ''}</div>
     <div><label>Agregar nota</label><textarea id="nt${t.uid}" placeholder="Ej.: falta material, esperando andamio…"></textarea>
       <div class="chips"><button class="btn pri" data-act="nota">Guardar nota</button></div></div>`}
     ${notes.length ? `<div class="notes"><label>Últimas notas</label>${notes.map(esc).join('\n')}</div>` : ''}
@@ -524,6 +548,7 @@ document.addEventListener('click', e => {
     case 'toggle': { const prev = S.open; S.open = S.open === uid ? null : uid; if (prev != null) updateCard(prev); if (S.open != null) { updateCard(S.open); } break; }
     case 'set': setAvance(uid, +b.dataset.v); break;
     case 'fpq': setFp(uid, b.dataset.d); break;
+    case 'fptq': setFpt(uid, b.dataset.d); break;
     case 'nota': { const ta = document.getElementById('nt' + uid); if (addNota(uid, ta && ta.value)) { ta.value = ''; } break; }
     case 'tab': S.tab = b.dataset.t; S.q = ''; S.limit = 40; S.open = null; render(); break;
     case 'more': S.limit += 40; renderList(); break;
@@ -553,6 +578,7 @@ document.addEventListener('change', e => {
   const t = e.target, a = t.dataset.act;
   if (a === 'slider') setAvance(+t.dataset.u, +t.value);
   else if (a === 'fp') setFp(+t.dataset.u, t.value);
+  else if (a === 'fpt') setFpt(+t.dataset.u, t.value);
   else if (a === 'fsub') { S.fSub = t.value; LS.set('pm_sub', S.fSub); S.limit = 40; render(); }
   else if (a === 'fpiso') { S.fPiso = t.value; S.limit = 40; render(); }
 });
