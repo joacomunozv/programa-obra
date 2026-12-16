@@ -60,6 +60,7 @@ header{position:sticky;top:0;z-index:20;background:var(--accent);color:#fff;padd
 .pill{border-radius:999px;padding:2px 9px;background:var(--soft);color:var(--accent);font-weight:600}
 .pill.late{background:var(--critbg);color:var(--crit)}.pill.run{background:#e4eefb;color:#24497e}.pill.done{background:var(--soft);color:var(--ok)}
 .pill.warn{background:var(--warnbg);color:var(--warn)}
+.pill.desp{background:#f7d94c;color:#5c4500}.card.desp{border-left-color:#f2c200}.card.desp .bar .real{background:#d9a900}
 .nums{color:var(--muted)}
 .neg{color:var(--crit);font-weight:600}
 .quick{display:flex;gap:6px;padding:6px 12px 12px}
@@ -216,11 +217,11 @@ function build() {
 }
 function calc1(t) {
   const C = S.C, a = +t.avance || 0;
-  let p = 0, atr = 0;
+  let p = 0, atr = 0, ES = 0, dd = 0;
   if (t.start && t.dur != null && t.dur !== '' && dn(t.start)) {
-    const dur = Math.max(0, Math.round(+t.dur)); let ES, EF;
+    const dur = Math.max(0, Math.round(+t.dur)); let EF;
     if (dur > 0 && dn(t.finish)) { ES = Cal.ci(dn(t.start)); EF = Cal.fi(dn(t.finish)) + 1; } else { ES = Cal.fi(dn(t.start)) + 1; EF = ES; }
-    const d = EF - ES;
+    const d = EF - ES; dd = d;
     p = d > 0 ? clamp((C - ES) / d, 0, 1) : (C >= ES ? 1 : 0);
     atr = d > 0 ? Math.max(0, p - a) * d : (a < 0.999 ? Math.max(0, C - ES) : 0);
     t._sched = true; t._w = Math.max(1, d);
@@ -233,6 +234,12 @@ function calc1(t) {
   else if (a > 0) t._est = a + 0.1 < p ? 'Atrasada' : 'En curso';
   else t._est = 'Por iniciar';
   t._late = /Debió|Atrasada/.test(t._est);
+  // DESPLAZADA: atrasada con inicio provisorio, mientras con su programa corrido a esa fecha no vuelva a quedar atrasada
+  t._desp = false;
+  if (t._late && t.fp && dn(t.fp)) {
+    const ES2 = Cal.ci(dn(t.fp)), p2 = dd > 0 ? clamp((C - ES2) / dd, 0, 1) : (C >= ES2 ? 1 : 0);
+    if (!(p2 >= 1 || (p2 > 0 && a === 0) || (a > 0 && a + 0.1 < p2))) { t._desp = true; t._late = false; t._est = 'Desplazada'; }
+  }
   t._atraso = Math.round(atr * 10) / 10;
   t._fpf = fpFin(t);
 }
@@ -355,7 +362,8 @@ function lists() {
   const open = base.filter(t => t.avance < 0.999);
   const byStart = (a, b) => a.start.localeCompare(b.start) || (+a._piso - +b._piso) || a.uid - b.uid;
   return {
-    late: open.filter(t => t._late).sort((a, b) => b._atraso - a._atraso || byStart(a, b)),
+    late: open.filter(t => t._late).sort((a, b) => b._atraso - a._atraso || byStart(a, b)).concat(open.filter(t => t._desp).sort(byStart)),
+    nDesp: open.filter(t => t._desp).length,
     week: open.filter(t => dn(t.start) <= sun && dn(t.finish) >= mon).sort(byStart),
     next: open.filter(t => dn(t.start) > sun && dn(t.start) <= end2).sort(byStart),
     base,
@@ -376,9 +384,9 @@ function estTxt(t) {
 }
 function card(t) {
   const open = S.open === t.uid, a = Math.round(t.avance * 100), p = Math.round(t._prog * 100);
-  const cls = t._late ? 'late' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
+  const cls = t._late ? 'late' : t._desp ? 'desp' : t._est === 'Terminada' ? 'done' : t._est === 'En curso' ? 'run' : '';
   const ctx = ctxPath(t);
-  const venc = t.fp && t.avance < 0.999 && dn(t.fp) < dn(S.project.fecha_corte || todayIso());
+  const venc = t.fp && t.avance < 0.999 && t._late && dn(t.fp) < dn(S.project.fecha_corte || todayIso());
   const fpTxt = t.fp ? `<span class="${venc ? 'neg' : 'nums'}">Prov. ${fmt(t.fp)}${t._fpf ? ' → ' + fmt(t._fpf) : ''}${venc ? ' (vencida)' : ''}</span>` : (t._late ? '<span class="pill warn">Sin fecha prov.</span>' : '');
   return `<article class="card ${cls} ${open ? 'open' : ''}" data-u="${t.uid}">
     <div class="hd" data-act="toggle">
@@ -438,7 +446,7 @@ function renderSum() {
   const el = $('#sum'); if (!el || !S.project) return;
   const L = lists(), act = L.base;
   let w = 0, a = 0, p = 0; act.forEach(t => { const k = t._w || 1; w += k; a += k * t.avance; p += k * t._prog; });
-  el.innerHTML = `<div><small>Atrasadas</small><b style="color:var(--crit)">${L.late.length}</b></div><div><small>Avance real</small><b>${w ? Math.round(a / w * 100) : 0}%</b></div><div><small>Programado</small><b>${w ? Math.round(p / w * 100) : 0}%</b></div>`;
+  el.innerHTML = `<div><small>Atrasadas</small><b style="color:var(--crit)">${L.late.length - L.nDesp}</b></div>${L.nDesp ? `<div><small>Desplazadas</small><b style="color:#b38600">${L.nDesp}</b></div>` : ''}<div><small>Avance real</small><b>${w ? Math.round(a / w * 100) : 0}%</b></div><div><small>Programado</small><b>${w ? Math.round(p / w * 100) : 0}%</b></div>`;
   ['late', 'week', 'next'].forEach(k => { const b = document.querySelector(`.tabs [data-t="${k}"] small`); if (b) b.textContent = L[k].length; });
 }
 function render() {
@@ -465,7 +473,7 @@ function renderList() {
   const shown = rows.slice(0, S.limit);
   $('#list').className = canEdit() ? '' : 'ro';
   $('#list').innerHTML = (searching ? `<div class="nums" style="font-size:12.5px;color:var(--muted)">${rows.length} resultado${rows.length === 1 ? '' : 's'} (todas las actividades)</div>` : '')
-    + (shown.length ? shown.map(card).join('') : `<div class="empty">${searching ? 'Sin resultados.' : S.tab === 'late' ? '🎉 Sin faenas atrasadas con este filtro.' : 'No hay actividades en este rango.'}</div>`)
+    + (shown.length ? shown.map(card).join('') : `<div class="empty">${searching ? 'Sin resultados.' : S.tab === 'late' ? '🎉 Sin faenas atrasadas ni desplazadas con este filtro.' : 'No hay actividades en este rango.'}</div>`)
     + (rows.length > shown.length ? `<button class="btn more" data-act="more">Mostrar más (${rows.length - shown.length})</button>` : '');
 }
 
