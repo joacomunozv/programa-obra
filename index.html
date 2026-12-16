@@ -685,7 +685,6 @@ function cellHtml(t, c) {
     case 'fp': {
       if (t._sum) return '';
       if (t.fp) { const venc = (+t.avance || 0) < 0.999 && t._late && dn(t.fp) < dn(S.project.fecha_corte || todayIso()); return `<span class="${venc ? 'neg' : ''}" title="${venc ? 'Fecha provisoria vencida' : 'Fecha provisoria para levantar la faena'}">${fmt(t.fp)}</span>`; }
-      if (t._fpi) return `<span class="muted" title="Inicio calculado a partir del término provisorio ingresado"><i>${fmt(t._fpi)}</i></span>`;
       return t._late ? '<span class="muted" title="Faena atrasada: ingresa una fecha provisoria">—</span>' : '';
     }
     case 'fpf': {
@@ -821,7 +820,7 @@ function renderGantt() {
       const w = Math.max(3, (e - s + 1) * ppd);
       bars += `<div class="bar ${crit}" data-u="${t.uid}" title="${tip}" style="left:${x(s)}px;width:${w}px;top:${y + 6}px"><div class="pg" style="width:${(+t.avance || 0) * 100}%"></div><div class="rs"></div><div class="lk"></div></div>`;
       let xe = x(s) + w;
-      if (t._fpf && t._fpi) { const ps = dn(t._fpi), pe = dn(t._fpf); bars += `<div class="pv" title="${esc(`Provisorio: ${fmtL(t._fpi)} → ${fmtL(t._fpf)} (${remDias(t)} d háb. restantes)`)}" style="left:${x(ps)}px;width:${Math.max(3, (pe - ps + 1) * ppd)}px;top:${y + 4}px"></div>`; xe = Math.max(xe, x(pe) + ppd); }
+      if (t._fpf) { const pe = dn(t._fpf), ps = t.fp ? dn(t.fp) : pe; bars += `<div class="pv" title="${esc(t.fp ? `Provisorio: ${fmtL(t.fp)} → ${fmtL(t._fpf)} (${remDias(t)} d háb. restantes)` : `Término provisorio: ${fmtL(t._fpf)}`)}" style="left:${x(ps)}px;width:${Math.max(3, (pe - ps + 1) * ppd)}px;top:${y + 4}px"></div>`; xe = Math.max(xe, x(pe) + ppd); }
       if (t.sub) bars += `<div class="blbl" style="left:${xe + 14}px;top:${y + 5}px">${esc(t.sub)}</div>`;
     }
   });
@@ -1507,7 +1506,7 @@ function copyLookText() {
   const { weeks, mon, end, groups } = lookData();
   let s = `*${S.project.nombre} — Look-ahead ${weeks} semanas*\n${fmtL(isoOf(mon))} al ${fmtL(isoOf(end))}\n`;
   Object.keys(groups).sort().forEach(k => {
-    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late || t._desp ? (t._desp ? ' 🟡 ' : ' ⚠️ ') + t._est + (t._fpi ? ' · prov. ' + fmt(t._fpi) + (t._fpf ? ' → ' + fmt(t._fpf) : '') : '') : ''}`).join('\n') + '\n';
+    s += `\n*${k}*\n` + groups[k].map(t => `• ${t._piso !== '' ? 'P' + t._piso + ' ' : ''}${ctxPath(t) ? ctxPath(t) + ' › ' : ''}${t.nombre} (${fmt(t.start)} → ${fmt(t.finish)})${t._late || t._desp ? (t._desp ? ' 🟡 ' : ' ⚠️ ') + t._est + (t._fpf ? ' · prov. ' + (t.fp ? fmt(t.fp) + ' → ' : 'término ') + fmt(t._fpf) : '') : ''}`).join('\n') + '\n';
   });
   navigator.clipboard.writeText(s).then(() => toast('Copiado al portapapeles'), () => { prompt('Copia el texto:', s); });
 }
@@ -1585,7 +1584,7 @@ function viewFpImpact() {
     <div class="kpi"><div class="v" style="color:${r.hitos.length ? 'var(--crit)' : ''}">${r.hitos.length}</div><div class="l">Hitos desplazados</div></div>
     <div class="kpi"><div class="v" style="color:${sinFp ? 'var(--warn)' : ''}">${sinFp}</div><div class="l">Atrasadas sin fecha provisoria</div></div></div>
   <h4 style="margin:6px 0">Qué genera cada fecha provisoria</h4><div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Fin programado</th><th>Inicio prov.</th><th>Término prov.</th><th>Desfase propio (d háb.)</th><th>Arrastra</th><th>Máx. desplazamiento</th><th>Ruta crítica</th></tr>
-  ${r.per.map(x => `<tr><td>${x.t.uid}</td><td>${esc(x.t._piso)}</td><td>${nm(x.t.uid)}</td><td>${esc(x.t.sub)}</td><td>${fmt(x.t.finish)}</td><td>${fmt(x.t._fpi)}${x.start && x.start > x.t._fpi ? `<div class="small" style="color:var(--warn)">parte ${fmt(x.start)} por predecesoras</div>` : ''}</td><td>${fmt(x.fin)}</td><td>${dTxt(x.own)}</td><td>${x.n ? x.n + ' act.' : '—'}</td><td>${x.max ? dTxt(x.max) : '—'}</td><td>${x.crit ? (r.dEnd > 0 ? '<b class="neg">Sí — mueve el término</b>' : '<b>Sí</b>') : '—'}</td></tr>`).join('')}</table></div>
+  ${r.per.map(x => `<tr><td>${x.t.uid}</td><td>${esc(x.t._piso)}</td><td>${nm(x.t.uid)}</td><td>${esc(x.t.sub)}</td><td>${fmt(x.t.finish)}</td><td>${x.t.fp ? fmt(x.t.fp) : `<span class="muted" title="Inicio calculado hacia atrás desde el término ingresado">${fmt(x.t._fpi)} (calc.)</span>`}${x.start && x.start > x.t._fpi ? `<div class="small" style="color:var(--warn)">parte ${fmt(x.start)} por predecesoras</div>` : ''}</td><td>${fmt(x.fin)}</td><td>${dTxt(x.own)}</td><td>${x.n ? x.n + ' act.' : '—'}</td><td>${x.max ? dTxt(x.max) : '—'}</td><td>${x.crit ? (r.dEnd > 0 ? '<b class="neg">Sí — mueve el término</b>' : '<b>Sí</b>') : '—'}</td></tr>`).join('')}</table></div>
   ${mv.length ? `<h4 style="margin:14px 0 6px">Actividades desplazadas${r.moved.length > mv.length ? ` (40 de ${r.moved.length})` : ''}</h4><div style="overflow:auto"><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Fin vigente</th><th>Fin con prov.</th><th>Desplazamiento (d háb.)</th><th>Originado por</th></tr>
   ${mv.map(m => { const t = by.get(m.uid); return `<tr><td>${m.uid}</td><td>${esc(t._piso)}</td><td>${+t.dur === 0 ? '◆ ' : ''}${nm(m.uid)}</td><td>${esc(t.sub)}</td><td>${fmt(t.finish)}</td><td>${fmt(m.fin)}</td><td>${dTxt(m.d)}${m.crit ? ' <span class="neg small">crítica</span>' : ''}</td><td class="small">${(r.origin.get(m.uid) || []).slice(0, 3).map(u => `${u} · ${esc(by.get(u).nombre)}${by.get(u)._piso !== '' ? ' (P' + esc(by.get(u)._piso) + ')' : ''}`).join('<br>')}</td></tr>`; }).join('')}</table></div>` : '<p class="small muted">Las fechas provisorias no desplazan otras actividades (sus sucesoras tienen holgura suficiente o no tienen sucesoras).</p>'}
   </div>`;
@@ -1617,7 +1616,7 @@ function viewAvance() {
   <div class="card"><h3>Curva S</h3><span class="lgd"><i style="background:var(--bar)"></i>Programa actual</span>${fB ? '<span class="lgd"><i style="background:var(--base)"></i>Línea base</span>' : '<span class="lgd muted">(guarda una línea base para comparar)</span>'}<span class="lgd"><i style="background:var(--accent);width:8px;border-radius:50%"></i>Avance real al corte</span>${svg}</div>
   ${viewFpImpact()}
   <div class="card"><h3>Atrasadas al corte (${s.late})${s.desp ? ` · Desplazadas (${s.desp})` : ''}</h3><table class="t"><tr><th>ID</th><th>Piso</th><th>Actividad</th><th>Subcontrato</th><th>Inicio</th><th>Fin</th><th>% Real</th><th>% Prog.</th><th>Estado</th><th>Inicio prov.</th><th>Término prov.</th></tr>
-  ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td><td>${t._fpi ? fmt(t._fpi) : '<span class="muted">—</span>'}</td><td>${cellHtml(t, { k: 'fpf' })}</td></tr>`).join('')}</table></div>`;
+  ${lateRows.map(t => `<tr><td>${t.uid}</td><td>${esc(t._piso)}</td><td>${ctxPath(t) ? `<div class="muted" style="font-size:10.5px">${esc(ctxPath(t))}</div>` : ''}${esc(t.nombre)}</td><td>${esc(t.sub)}</td><td>${fmt(t.start)}</td><td>${fmt(t.finish)}</td><td>${pct(t.avance)}</td><td>${pct(t._prog)}</td><td>${cellHtml(t, { k: 'estado' })}</td><td>${t.fp ? fmt(t.fp) : '<span class="muted">—</span>'}</td><td>${cellHtml(t, { k: 'fpf' })}</td></tr>`).join('')}</table></div>`;
 }
 function viewCal() {
   const p = S.project;
