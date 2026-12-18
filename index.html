@@ -126,6 +126,28 @@ button{cursor:pointer}
 #garrows path{fill:none;stroke:var(--muted);stroke-width:1.1}
 #garrows path.crit{stroke:var(--crit)}
 #tmpLink{position:absolute;left:0;top:0;pointer-events:none;z-index:5;overflow:visible}
+
+/* ---------- despachos ---------- */
+.dpbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.dptitle{margin:0 8px;font-size:14px;min-width:150px}
+.dpleg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-bottom:8px;align-items:center}
+.dpleg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}
+.dpwrap{border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:calc(100vh - 290px);background:var(--panel)}
+.dphead{display:grid;position:sticky;top:0;z-index:5;background:var(--panel2);border-bottom:1px solid var(--line);font-size:12px}
+.dphead>div{padding:6px 4px;text-align:center;border-left:1px solid var(--line)}
+.dphead>div.today{background:var(--accent-soft);color:var(--accent)}
+.dpbody{display:grid;position:relative}
+.dpax{font-size:10.5px;color:var(--muted);text-align:right;padding-right:4px}
+.dpax>div{box-sizing:border-box;border-top:1px solid var(--line2);padding-top:1px}
+.dpcol{position:relative;border-left:1px solid var(--line);cursor:cell;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 43px,var(--line2) 43px,var(--line2) 44px)}
+.dpcol.today{background-color:rgba(31,95,69,.04)}
+.dpcol.hol{background-color:var(--hol)}
+.dpev{position:absolute;box-sizing:border-box;border-radius:5px;padding:2px 5px;font-size:11px;line-height:1.25;overflow:hidden;color:#fff;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.dpev .dpsub{opacity:.85;font-size:10.5px}
+.dpev.st-Realizado{opacity:.55}
+.dpev.st-Cancelado{opacity:.4;text-decoration:line-through;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.25) 0 4px,transparent 4px 8px)}
+.dpev.conf{outline:2px solid var(--crit);outline-offset:-1px}
+
 /* ---------- status bar ---------- */
 #status{flex:none;display:flex;gap:16px;padding:5px 14px;background:var(--panel);border-top:1px solid var(--line);font-size:12px;color:var(--muted);flex-wrap:wrap}
 #status b{color:var(--text);font-weight:600}
@@ -273,6 +295,7 @@ body.isadmin .admin-only{display:inline-flex!important}
   <button class="tab" data-v="look">Look-ahead</button>
   <button class="tab" data-v="subs">Subcontratos</button>
   <button class="tab" data-v="avance">Avance / Curva S</button>
+  <button class="tab" data-v="desp">Despachos</button>
   <button class="tab" data-v="cal">Calendario y proyecto</button>
 </div>
 
@@ -1439,6 +1462,7 @@ function renderView() {
   if (S.view === 'look') v.innerHTML = viewLook();
   else if (S.view === 'subs') v.innerHTML = viewSubs();
   else if (S.view === 'avance') v.innerHTML = viewAvance();
+  else if (S.view === 'desp') v.innerHTML = viewDesp();
   else if (S.view === 'cal') v.innerHTML = viewCal();
 }
 function leavesVisible() { const vis = new Set(S.visAll || S.vis); return S.tasks.filter(t => !t._sum && t.start && (S.filterActive ? vis.has(t) : true)); }
@@ -1670,7 +1694,7 @@ async function loadHist() {
   try { const h = await Store.call('getHistorial', { id: S.project.id }); $('#histBox').innerHTML = '<table class="t">' + h.historial.map(x => `<tr><td>${new Date(x.fecha).toLocaleString('es-CL')}</td><td>${esc(x.usuario)}</td><td>${esc(x.accion)}</td><td>${esc(x.detalle)}</td></tr>`).join('') + '</table>'; }
   catch (e) { toast(e.message); }
 }
-function switchView(v) { S.view = v; closeDrawer(); $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.v === v)); renderAll(); }
+function switchView(v) { S.view = v; if (v === 'desp' && S.dp) S.dp.ok = false; closeDrawer(); $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.v === v)); renderAll(); }
 
 /* =====================================================================
    ALMACENAMIENTO (servidor Apps Script o local)
@@ -2280,6 +2304,257 @@ applyTheme(); bind(); initGridEvents(); initGanttEvents();
 Cal.build(DEFAULT_FERIADOS, false);
 const swallowRO = e => { const er = e.error || e.reason; if (er && er.message === 'RO') e.preventDefault(); };
 window.addEventListener('error', swallowRO); window.addEventListener('unhandledrejection', swallowRO);
+/* =====================================================================
+   DESPACHOS — coordinación de entregas y traslados (calendario)
+   ===================================================================== */
+const DP_REC = ['Acceso y descarga', 'Grúa torre', 'Montacargas / ascensor', 'Bodega / acopio'];
+const DP_COL = { 'Acceso y descarga': '#3b82c4', 'Grúa torre': '#d9822b', 'Montacargas / ascensor': '#8b5cc6', 'Bodega / acopio': '#2e9e8f' };
+const DP_TIPOS = ['Entrega a obra', 'Traslado interno'];
+const DP_EST = ['Programado', 'Confirmado', 'Realizado', 'Cancelado'];
+const DP_EMO = { Programado: '🕒', Confirmado: '✅', Realizado: '☑️', Cancelado: '❌' };
+const DP_H0 = 6, DP_H1 = 20, DP_PPH = 44;
+const DIAS3 = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const mondayOf = n => n - (dowOf(n) + 6) % 7;
+const tmin = h => { const m = /^(\d{1,2}):(\d{2})/.exec(h || ''); return m ? +m[1] * 60 + +m[2] : 0; };
+const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const dpByTime = (a, b) => (a.fecha + a.hora_ini).localeCompare(b.fecha + b.hora_ini) || a.hora_fin.localeCompare(b.hora_fin);
+S.dp = { mon: mondayOf(dn(todayIso())), mode: 'sem', day: todayIso(), rec: '', list: [], key: '', ok: false, err: '', loading: false, editId: '' };
+const dpCanEdit = () => Store.remote() && ['terreno', 'editor', 'admin'].includes(S.rol);
+const dpColor = e => DP_COL[(e.recursos || [])[0]] || '#6b7280';
+const dpKey = () => (S.project ? S.project.id : '') + isoOf(S.dp.mon);
+
+async function dpLoad(force) {
+  const P = S.dp; if (!Store.remote() || !S.project) return;
+  if (P.loading) return; if (!force && P.ok && P.key === dpKey()) return;
+  P.loading = true; P.err = '';
+  const key = dpKey();
+  try { const j = await Store.call('listDespachos', { id: S.project.id, desde: isoOf(P.mon), hasta: isoOf(P.mon + 6) }); P.list = j.despachos || []; }
+  catch (e) { P.err = e.message; P.list = []; }
+  P.key = key; P.ok = true; P.loading = false;
+  if (S.view === 'desp') dpRender();
+}
+function dpRender() { const v = $('#view'); const sc = v.scrollTop; v.innerHTML = viewDesp(); v.scrollTop = sc; }
+
+/* choques: despachos activos que comparten recurso y se traslapan */
+function dpConflictIds(list) {
+  const ids = new Set(), act = list.filter(e => e.estado !== 'Cancelado');
+  for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
+    const a = act[i], b = act[j];
+    if (a.fecha !== b.fecha || !(a.hora_ini < b.hora_fin && b.hora_ini < a.hora_fin)) continue;
+    if (a.recursos.some(r => b.recursos.includes(r))) { ids.add(a.id); ids.add(b.id); }
+  }
+  return ids;
+}
+function dpLanes(evs) {
+  evs = evs.map(e => Object.assign({}, e)).sort((a, b) => tmin(a.hora_ini) - tmin(b.hora_ini) || tmin(a.hora_fin) - tmin(b.hora_fin));
+  let cl = [], end = 0;
+  const flush = () => { const n = Math.max(1, ...cl.map(e => e._l + 1)); cl.forEach(e => { e._n = n; }); cl = []; };
+  evs.forEach(e => {
+    const s = tmin(e.hora_ini);
+    if (cl.length && s >= end) { flush(); end = 0; }
+    const used = new Set(cl.filter(c => tmin(c.hora_fin) > s).map(c => c._l)); let l = 0; while (used.has(l)) l++;
+    e._l = l; cl.push(e); end = Math.max(end, tmin(e.hora_fin));
+  });
+  flush(); return evs;
+}
+function dpEvHtml(e, conf) {
+  const s = Math.max(tmin(e.hora_ini), DP_H0 * 60), en = Math.min(tmin(e.hora_fin), DP_H1 * 60);
+  if (en <= s) return '';
+  const top = (s - DP_H0 * 60) / 60 * DP_PPH, h = Math.max(20, (en - s) / 60 * DP_PPH - 2);
+  const tip = `${e.hora_ini}–${e.hora_fin} · ${e.tipo}\n${e.descripcion}${e.empresa ? '\n' + e.empresa : ''}${e.piso ? '\nDestino: ' + e.piso : ''}${e.recursos.length ? '\nRecursos: ' + e.recursos.join(', ') : ''}${e.responsable ? '\nResp.: ' + e.responsable : ''}\nEstado: ${e.estado}`;
+  return `<div class="dpev st-${e.estado}${conf.has(e.id) ? ' conf' : ''}" data-id="${esc(e.id)}" title="${esc(tip)}" style="top:${top}px;height:${h}px;left:calc(${e._l / e._n * 100}% + 2px);width:calc(${100 / e._n}% - 4px);background:${dpColor(e)}">
+    <b>${e.hora_ini}–${e.hora_fin}</b> ${DP_EMO[e.estado] || ''}<br>${esc(e.descripcion)}${e.empresa ? `<br><span class="dpsub">${esc(e.empresa)}</span>` : ''}</div>`;
+}
+function dpTitle() {
+  const P = S.dp;
+  if (P.mode === 'dia') { const d = dn(P.day); return `${DIAS3[dowOf(d)]} ${fmtL(P.day)}`; }
+  const a = P.mon, b = P.mon + 5; return `${isoOf(a).slice(8)} ${MESES[new Date(a * DAY).getUTCMonth()]} – ${isoOf(b).slice(8)} ${MESES[new Date(b * DAY).getUTCMonth()]} ${isoOf(b).slice(0, 4)}`;
+}
+function viewDesp() {
+  const P = S.dp;
+  if (!Store.remote()) return `<div class="card"><h3>Despachos</h3><p class="muted">Esta pestaña necesita conexión con el servidor. Abre el link personal que te envió el administrador.</p></div>`;
+  if (!P.ok || P.key !== dpKey()) { dpLoad(); return `<div class="card"><p class="muted">Cargando despachos…</p></div>`; }
+  const can = dpCanEdit(), conf = dpConflictIds(P.list);
+  const list = P.rec ? P.list.filter(e => e.recursos.includes(P.rec)) : P.list;
+  const nAct = P.list.filter(e => e.estado !== 'Cancelado').length;
+  const bar = `<div class="dpbar">
+    <button class="btn" data-dp="prev">◀</button><button class="btn" data-dp="hoy">Hoy</button><button class="btn" data-dp="next">▶</button>
+    <b class="dptitle">${dpTitle()}</b>
+    <select class="inp" id="dpMode"><option value="sem" ${P.mode === 'sem' ? 'selected' : ''}>Semana</option><option value="dia" ${P.mode === 'dia' ? 'selected' : ''}>Día por recurso</option><option value="lista" ${P.mode === 'lista' ? 'selected' : ''}>Lista</option></select>
+    ${P.mode !== 'dia' ? `<select class="inp" id="dpRec"><option value="">Todos los recursos</option>${DP_REC.map(r => `<option ${P.rec === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>` : ''}
+    <span style="flex:1"></span>
+    ${can ? '<button class="btn pri" data-dp="nuevo">+ Nuevo despacho</button>' : ''}
+    <button class="btn" data-dp="repdia">Reporte diario</button><button class="btn" data-dp="repsem">Reporte semanal</button><button class="btn" data-dp="reload" title="Actualizar">↻</button></div>
+    <div class="dpleg">${DP_REC.map(r => `<span><i style="background:${DP_COL[r]}"></i>${esc(r)}</span>`).join('')}<span class="muted">${nAct} despachos activos en la semana${conf.size ? ` · <b class="neg">${conf.size} en choque de recursos</b>` : ''}${can ? ' · clic en un horario libre para agendar' : ''}</span></div>
+    ${P.err ? `<p class="neg small">Error al cargar: ${esc(P.err)}</p>` : ''}`;
+  if (P.mode === 'lista') {
+    const rows = list.slice().sort(dpByTime);
+    return `<div class="card">${bar}<div style="overflow:auto"><table class="t"><tr><th>Fecha</th><th>Hora</th><th>Tipo</th><th>Recursos</th><th>Qué se despacha</th><th>Empresa</th><th>Subcontrato</th><th>Destino</th><th>Responsable</th><th>Estado</th></tr>
+    ${rows.map(e => `<tr data-dpid="${esc(e.id)}" style="cursor:pointer${e.estado === 'Cancelado' ? ';opacity:.5;text-decoration:line-through' : ''}"><td>${DIAS3[dowOf(dn(e.fecha))]} ${fmt(e.fecha)}</td><td>${e.hora_ini}–${e.hora_fin}</td><td>${esc(e.tipo)}</td><td>${esc(e.recursos.join(', '))}</td><td>${esc(e.descripcion)}${conf.has(e.id) ? ' <b class="neg">⚠ choque</b>' : ''}</td><td>${esc(e.empresa)}</td><td>${esc(e.subcontrato)}</td><td>${esc(e.piso)}</td><td>${esc(e.responsable)}</td><td>${DP_EMO[e.estado] || ''} ${e.estado}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">Sin despachos en esta semana.</td></tr>'}</table></div></div>`;
+  }
+  let cols;
+  if (P.mode === 'dia') {
+    const dayEv = P.list.filter(e => e.fecha === P.day);
+    cols = DP_REC.map(r => ({ head: `<span style="color:${DP_COL[r]}">●</span> ${esc(r)}`, iso: P.day, rec: r, ev: dayEv.filter(e => e.recursos.includes(r)) }));
+    const sin = dayEv.filter(e => !e.recursos.length); if (sin.length) cols.push({ head: 'Sin recurso', iso: P.day, rec: '', ev: sin });
+  } else {
+    cols = []; for (let i = 0; i < 6; i++) {
+      const d = P.mon + i, iso = isoOf(d), hol = (S.feriados || []).find(f => f.fecha === iso);
+      cols.push({ head: `${DIAS3[dowOf(d)]} <b>${iso.slice(8)}</b>${hol ? ' <span class="neg" title="' + esc(hol.nombre || 'Feriado') + '">●</span>' : ''}`, iso, rec: '', ev: list.filter(e => e.fecha === iso), today: iso === todayIso(), hol: !!hol });
+    }
+  }
+  const n = cols.length, tpl = `grid-template-columns:44px repeat(${n},minmax(0,1fr))`;
+  const hours = []; for (let h = DP_H0; h < DP_H1; h++) hours.push(`<div style="height:${DP_PPH}px">${String(h).padStart(2, '0')}:00</div>`);
+  return `<div class="card">${bar}<div class="dpwrap"><div class="dphead" style="${tpl}"><div></div>${cols.map(c => `<div class="${c.today ? 'today' : ''}">${c.head}</div>`).join('')}</div>
+    <div class="dpbody" style="${tpl};height:${(DP_H1 - DP_H0) * DP_PPH}px"><div class="dpax">${hours.join('')}</div>
+    ${cols.map(c => `<div class="dpcol${c.today ? ' today' : ''}${c.hol ? ' hol' : ''}" data-date="${c.iso}" data-rec="${esc(c.rec)}">${dpLanes(c.ev).map(e => dpEvHtml(e, conf)).join('')}</div>`).join('')}</div></div></div>`;
+}
+
+/* ---------- acciones ---------- */
+function dpAct(a) {
+  const P = S.dp;
+  const setDay = iso => { P.day = iso; const m = mondayOf(dn(iso)); if (m !== P.mon) { P.mon = m; P.ok = false; } };
+  if (a === 'prev' || a === 'next') {
+    const s = a === 'next' ? 1 : -1;
+    if (P.mode === 'dia') { let d = dn(P.day) + s; if (dowOf(d) === 0) d += s; setDay(isoOf(d)); }
+    else { P.mon += 7 * s; P.day = isoOf(P.mon); P.ok = false; }
+    return dpRender();
+  }
+  if (a === 'hoy') { setDay(todayIso()); return dpRender(); }
+  if (a === 'reload') { P.ok = false; return dpRender(); }
+  if (a === 'nuevo') return dpForm({ fecha: P.mode === 'dia' ? P.day : (dn(todayIso()) >= P.mon && dn(todayIso()) <= P.mon + 5 ? todayIso() : isoOf(P.mon)), hora_ini: '08:00', hora_fin: '09:00', tipo: DP_TIPOS[0], recursos: P.rec ? [P.rec] : ['Acceso y descarga'], estado: 'Programado' });
+  if (a === 'repdia') return dpReport('dia');
+  if (a === 'repsem') return dpReport('sem');
+}
+document.addEventListener('click', e => {
+  if (S.view !== 'desp') return;
+  const b = e.target.closest('[data-dp]'); if (b) return dpAct(b.dataset.dp);
+  const ev = e.target.closest('.dpev,[data-dpid]'); if (ev) return dpEdit(ev.dataset.id || ev.dataset.dpid);
+  const col = e.target.closest('.dpcol');
+  if (col && dpCanEdit()) {
+    const r = col.getBoundingClientRect(), mins = Math.floor(((e.clientY - r.top) / DP_PPH * 60 + DP_H0 * 60) / 30) * 30;
+    dpForm({ fecha: col.dataset.date, hora_ini: hhmm(mins), hora_fin: hhmm(Math.min(mins + 60, 23 * 60)), tipo: DP_TIPOS[0], recursos: col.dataset.rec ? [col.dataset.rec] : [], estado: 'Programado' });
+  }
+});
+document.addEventListener('change', e => {
+  const id = e.target.id;
+  if (id === 'dpMode' && S.view === 'desp') { S.dp.mode = e.target.value; if (S.dp.mode === 'dia') { const t = dn(todayIso()); S.dp.day = t >= S.dp.mon && t <= S.dp.mon + 5 ? todayIso() : isoOf(S.dp.mon); } dpRender(); }
+  else if (id === 'dpRec' && S.view === 'desp') { S.dp.rec = e.target.value; dpRender(); }
+  else if (id === 'dpRd' || id === 'dpRw') dpReportGen();
+});
+function dpEdit(id) { const d = S.dp.list.find(x => x.id === id); if (d) dpForm(d); }
+
+/* ---------- formulario ---------- */
+function dpForm(d) {
+  const can = dpCanEdit(), P = S.dp; P.editId = d.id || ''; P.draft = d;
+  const subs = [...new Set(S.tasks.map(t => t.sub).filter(Boolean))].sort();
+  const pisos = [...new Set(S.tasks.filter(t => !t._sum && t._piso !== '').map(t => String(t._piso)))];
+  const dis = can ? '' : 'disabled';
+  const html = `<div class="f2"><div class="f"><label>Fecha</label><input class="inp" id="dpfFecha" type="date" value="${esc(d.fecha || '')}" ${dis}></div>
+      <div class="f2"><div class="f"><label>Desde</label><input class="inp" id="dpfIni" type="time" step="900" value="${esc(d.hora_ini || '')}" ${dis}></div><div class="f"><label>Hasta</label><input class="inp" id="dpfFin" type="time" step="900" value="${esc(d.hora_fin || '')}" ${dis}></div></div></div>
+    <div class="f2"><div class="f"><label>Tipo</label><select class="inp" id="dpfTipo" ${dis}>${DP_TIPOS.map(t => `<option ${d.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="f"><label>Estado</label><select class="inp" id="dpfEst" ${dis}>${DP_EST.map(t => `<option ${(d.estado || 'Programado') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+    <div class="f"><label>Recursos que ocupa (se avisa si chocan con otro despacho)</label><div style="display:flex;gap:12px;flex-wrap:wrap">${DP_REC.map(r => `<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" class="dpfRec" value="${esc(r)}" ${(d.recursos || []).includes(r) ? 'checked' : ''} ${dis}><i style="width:10px;height:10px;border-radius:3px;background:${DP_COL[r]};display:inline-block"></i>${esc(r)}</label>`).join('')}</div></div>
+    <div class="f"><label>Qué se despacha / traslada</label><input class="inp" id="dpfDesc" value="${esc(d.descripcion || '')}" placeholder="Ej.: Bandejas portacables 200 mm, 3 pallets" ${dis}></div>
+    <div class="f2"><div class="f"><label>Proveedor / empresa</label><input class="inp" id="dpfEmp" value="${esc(d.empresa || '')}" ${dis}></div>
+      <div class="f"><label>Subcontrato</label><input class="inp" id="dpfSub" list="dpSubs" value="${esc(d.subcontrato || '')}" ${dis}><datalist id="dpSubs">${subs.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
+    <div class="f2"><div class="f"><label>Destino (piso / zona)</label><input class="inp" id="dpfPiso" list="dpPisos" value="${esc(d.piso || '')}" ${dis}><datalist id="dpPisos">${pisos.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div>
+      <div class="f"><label>Responsable en obra</label><input class="inp" id="dpfResp" value="${esc(d.responsable || '')}" ${dis}></div></div>
+    <div class="f2"><div class="f"><label>Contacto / patente del camión</label><input class="inp" id="dpfCont" value="${esc(d.contacto || '')}" ${dis}></div>
+      <div class="f"><label>Notas</label><input class="inp" id="dpfNotas" value="${esc(d.notas || '')}" ${dis}></div></div>
+    ${d.id ? `<p class="small muted">Creado por ${esc(d.creado_por || '')} · última edición ${esc(d.actualizado_por || '')} ${d.actualizado ? new Date(d.actualizado).toLocaleString('es-CL') : ''}</p>` : ''}`;
+  const btns = [];
+  if (can) btns.push(['Guardar', () => dpSave(false), 'pri']);
+  if (can && d.id) btns.push(['Duplicar', () => dpForm(Object.assign({}, dpRead(), { id: '', estado: 'Programado' }))]);
+  if (d.id && ['editor', 'admin'].includes(S.rol)) btns.push(['Eliminar', dpDelete, 'dan']);
+  btns.push(['Cerrar', closeModal]);
+  modal(d.id ? 'Despacho' : 'Nuevo despacho', html, btns);
+  $('#modal').style.width = '640px';
+}
+function dpRead() {
+  const g = id => (($('#' + id) || {}).value || '').trim();
+  return { id: S.dp.editId || '', fecha: g('dpfFecha'), hora_ini: g('dpfIni'), hora_fin: g('dpfFin'), tipo: g('dpfTipo'), estado: g('dpfEst'),
+    recursos: [...document.querySelectorAll('.dpfRec:checked')].map(x => x.value), descripcion: g('dpfDesc'), empresa: g('dpfEmp'), subcontrato: g('dpfSub'),
+    piso: g('dpfPiso'), responsable: g('dpfResp'), contacto: g('dpfCont'), notas: g('dpfNotas') };
+}
+async function dpSave(forzar) {
+  const d = forzar && S.dp.pending ? S.dp.pending : dpRead(); S.dp.pending = null;
+  if (!d.descripcion) return toast('Indica qué se despacha');
+  try {
+    const j = await Store.call('saveDespacho', { id: S.project.id, despacho: d, forzar: !!forzar });
+    if (j.conflicto) return dpConflict(j.conflictos, d);
+    closeModal(); toast(d.id ? 'Despacho actualizado' : 'Despacho agendado');
+    const m = mondayOf(dn(d.fecha)); if (m !== S.dp.mon) { S.dp.mon = m; S.dp.day = d.fecha; }
+    S.dp.ok = false; if (S.view === 'desp') dpRender();
+  } catch (e) { toast('Error: ' + e.message, 5000); }
+}
+function dpConflict(chs, d) {
+  S.dp.pending = d;
+  modal('Choque de recursos', `<p>Este horario ya está ocupado en el mismo recurso:</p><table class="t"><tr><th>Hora</th><th>Qué</th><th>Empresa</th><th>Recursos</th></tr>${chs.map(c => `<tr><td>${c.hora_ini}–${c.hora_fin}</td><td>${esc(c.descripcion)}</td><td>${esc(c.empresa)}</td><td>${esc(c.recursos.join(', '))}</td></tr>`).join('')}</table>
+    <p class="small muted">Puedes cambiar el horario o el recurso, o guardarlo igual (quedará marcado como choque).</p>`,
+    [['Volver y cambiar', () => dpForm(d), 'pri'], ['Guardar igual', () => dpSave(true), 'dan'], ['Cerrar', closeModal]]);
+}
+let _dpDel = 0;
+async function dpDelete() {
+  if (!_dpDel) { _dpDel = 1; toast('Vuelve a pulsar Eliminar para confirmar (también puedes marcarlo como Cancelado)', 4000); setTimeout(() => { _dpDel = 0; }, 4000); return; }
+  _dpDel = 0;
+  try { await Store.call('deleteDespacho', { id: S.project.id, despacho_id: S.dp.editId }); closeModal(); toast('Despacho eliminado'); S.dp.ok = false; if (S.view === 'desp') dpRender(); }
+  catch (e) { toast('Error: ' + e.message, 5000); }
+}
+
+/* ---------- reportes (texto para WhatsApp) ---------- */
+function dpLine(e) {
+  return `${DP_EMO[e.estado] || '•'} ${e.hora_ini}–${e.hora_fin} · ${e.tipo === 'Traslado interno' ? 'Traslado' : 'Entrega'}: ${e.descripcion}${e.empresa ? ' (' + e.empresa + ')' : ''}${e.subcontrato && e.subcontrato !== e.empresa ? ' · ' + e.subcontrato : ''}${e.piso ? ' → ' + e.piso : ''}${e.recursos.length ? ' · ' + e.recursos.join(' + ') : ''}${e.responsable ? ' · Resp.: ' + e.responsable : ''}${e.contacto ? ' · ' + e.contacto : ''}`;
+}
+const dpDayName = iso => `${DIAS3[dowOf(dn(iso))]} ${fmtL(iso)}`;
+function dpTextDay(iso, list) {
+  const ev = list.filter(e => e.fecha === iso).sort(dpByTime), act = ev.filter(e => e.estado !== 'Cancelado'), canc = ev.length - act.length;
+  let s = `*DESPACHOS · ${dpDayName(iso)}*\n${S.project.nombre}\n\n`;
+  s += act.length ? act.map(dpLine).join('\n') : 'Sin despachos programados.';
+  if (canc) s += `\n\n_Cancelados: ${canc}_`;
+  const ch = dpConflictIds(act); if (ch.size) s += `\n\n⚠️ ${ch.size} despachos con choque de recursos`;
+  return s;
+}
+function dpTextWeek(mon, list) {
+  const a = isoOf(mon), b = isoOf(mon + 5);
+  let s = `*DESPACHOS · Semana del ${a.slice(8)} al ${b.slice(8)} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][new Date(b ? mon * DAY + 5 * DAY : 0).getUTCMonth()]} ${b.slice(0, 4)}*\n${S.project.nombre}\n`;
+  const act = list.filter(e => e.estado !== 'Cancelado'), canc = list.length - act.length;
+  for (let i = 0; i < 6; i++) {
+    const iso = isoOf(mon + i), ev = act.filter(e => e.fecha === iso).sort(dpByTime);
+    if (!ev.length && i === 5) continue;
+    s += `\n*${dpDayName(iso)}*\n` + (ev.length ? ev.map(dpLine).join('\n') : '—') + '\n';
+  }
+  const byRec = DP_REC.map(r => [r, act.filter(e => e.recursos.includes(r)).length]).filter(x => x[1]);
+  s += `\n*Resumen:* ${act.length} despachos${byRec.length ? ' (' + byRec.map(x => x[0] + ' ' + x[1]).join(' · ') + ')' : ''}`;
+  const real = act.filter(e => e.estado === 'Realizado').length; if (real) s += `\nRealizados: ${real}`;
+  if (canc) s += `\nCancelados: ${canc}`;
+  const ch = dpConflictIds(act); if (ch.size) s += `\n⚠️ ${ch.size} despachos con choque de recursos`;
+  return s;
+}
+function dpReport(kind) {
+  const P = S.dp, t = dn(todayIso());
+  const ctl = kind === 'dia'
+    ? `<div class="f"><label>Fecha del reporte</label><input class="inp" id="dpRd" type="date" value="${esc(P.mode === 'dia' ? P.day : todayIso())}"></div>`
+    : `<div class="f"><label>Semana</label><select class="inp" id="dpRw"><option value="-1">Semana pasada</option><option value="0" ${dowOf(t) < 5 ? 'selected' : ''}>Esta semana</option><option value="1" ${dowOf(t) >= 5 || dowOf(t) === 0 ? 'selected' : ''}>Próxima semana</option></select></div>`;
+  P.rep = kind;
+  modal(kind === 'dia' ? 'Reporte diario de despachos' : 'Reporte semanal de despachos', `${ctl}<textarea id="dpTxt" class="inp" rows="18" style="width:100%;font-family:ui-monospace,Menlo,monospace;font-size:12px" readonly>Generando…</textarea>`,
+    [['Copiar', dpCopy, 'pri'], ['Cerrar', closeModal]]);
+  $('#modal').style.width = '680px'; dpReportGen();
+}
+async function dpReportGen() {
+  const kind = S.dp.rep, box = $('#dpTxt'); if (!box) return;
+  let desde, hasta, mon;
+  if (kind === 'dia') { const iso = $('#dpRd').value || todayIso(); desde = hasta = iso; }
+  else { mon = mondayOf(dn(todayIso())) + 7 * (+$('#dpRw').value || 0); desde = isoOf(mon); hasta = isoOf(mon + 6); }
+  box.value = 'Generando…';
+  try {
+    const j = await Store.call('listDespachos', { id: S.project.id, desde, hasta }), list = j.despachos || [];
+    if (!$('#dpTxt')) return;
+    box.value = kind === 'dia' ? dpTextDay(desde, list) : dpTextWeek(mon, list);
+  } catch (e) { box.value = 'Error: ' + e.message; }
+}
+function dpCopy() { const v = ($('#dpTxt') || {}).value || ''; navigator.clipboard.writeText(v).then(() => toast('Reporte copiado: pégalo en WhatsApp'), () => { $('#dpTxt').select(); toast('Selecciona y copia (Ctrl+C)'); }); }
+
 window.addEventListener('hashchange', async () => { if (readInvite()) { S.dirty = false; S.project = null; await whoAmI(); loadProjects(); } });
 setUi(S.ui);
 (async () => { readInvite(); await whoAmI(); loadProjects(); })();
