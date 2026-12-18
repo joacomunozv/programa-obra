@@ -39,7 +39,7 @@ header{position:sticky;top:0;z-index:20;background:var(--accent);color:#fff;padd
 .sum div{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px}
 .sum small{display:block;color:var(--muted);font-size:11px}.sum b{font-size:18px}
 .tabs{display:flex;gap:6px;padding:10px 12px 0}
-.tabs button{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 4px;font-size:14px;font-weight:600;min-height:46px}
+.tabs button{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 2px;font-size:13px;font-weight:600;min-height:46px}
 .tabs button small{display:block;font-weight:400;color:var(--muted);font-size:11px}
 .tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}.tabs button.on small{color:#d5eadf}
 .filters{display:flex;gap:6px;padding:10px 12px 0}
@@ -92,6 +92,22 @@ header{position:sticky;top:0;z-index:20;background:var(--accent);color:#fff;padd
 .login{padding:30px 18px;text-align:center}
 .login h1{font-size:22px;margin:10px 0}
 .login input{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:16px;margin:10px 0}
+
+.dpnav{display:flex;align-items:center;gap:6px}.dpnav b{flex:1;text-align:center;font-size:14px}
+.ib2{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:44px;min-height:44px;font-weight:700}
+.dpstrip{display:flex;gap:5px;margin:10px 0}
+.dpd{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 0;min-height:62px;display:flex;flex-direction:column;align-items:center;gap:1px}
+.dpd small{font-size:11px;color:var(--muted)}.dpd b{font-size:17px}.dpd i{font-style:normal;font-size:11px;font-weight:700;color:var(--accent);min-height:14px}
+.dpd.hoy{border-color:var(--accent)}.dpd.on{background:var(--accent);border-color:var(--accent);color:#fff}.dpd.on small,.dpd.on i{color:#d5eadf}
+.dpact{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.dpact .btn{flex:1;white-space:nowrap}
+.dptitle{font-weight:700;margin:4px 0 8px;font-size:14px}
+.dpc{background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.dpc.st-Cancelado{opacity:.5;text-decoration:line-through}.dpc.st-Realizado{opacity:.75}.dpc.conf{border-color:var(--crit)}
+.dpt{font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dpdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}
+.dpf select,.dpf input[type=text],.dpf input[type=time]{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;min-height:44px}
+.dp2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dpck{display:flex!important;align-items:center;gap:8px;font-size:15px!important;color:var(--text)!important;min-height:40px}.dpck input{width:20px;height:20px}
 </style>
 </head>
 <body>
@@ -478,11 +494,14 @@ function render() {
   if (!S.cfg.token) { app.innerHTML = loginHtml(); return; }
   if (!document.getElementById('hd')) {
     app.innerHTML = `<header id="hd"></header><div class="sum" id="sum"></div>
-    <div class="tabs">${[['late', 'Atrasadas'], ['week', 'Esta semana'], ['next', 'Próximas']].map(([k, l]) => `<button data-act="tab" data-t="${k}" class="${S.tab === k ? 'on' : ''}">${l}<small>·</small></button>`).join('')}</div>
+    <div class="tabs">${[['late', 'Atrasadas'], ['week', 'Esta semana'], ['next', 'Próximas'], ['desp', 'Despachos']].map(([k, l]) => `<button data-act="tab" data-t="${k}" class="${S.tab === k ? 'on' : ''}">${l}<small>·</small></button>`).join('')}</div>
     <div class="filters" id="flt"></div><div id="list"></div>`;
   }
   renderHead();
   if (!S.project) { $('#list').innerHTML = `<div class="empty">${S.loading ? 'Cargando programa…' : esc(S.err || 'Sin datos todavía. Conéctate para descargar el programa.')}</div>`; return; }
+  const isD = S.tab === 'desp'; $('#sum').style.display = isD ? 'none' : ''; $('#flt').style.display = isD ? 'none' : '';
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === S.tab && !S.q));
+  if (isD) { dpmRender(); return; }
   const subs = [...new Set(S.leaves.map(t => t.sub).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
   const pisos = [...new Set(S.leaves.map(t => t._piso).filter(x => x !== ''))].sort((a, b) => +a - +b);
   $('#flt').innerHTML = `<select data-act="fsub"><option value="">Todos los subc.</option>${subs.map(s => `<option ${S.fSub === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
@@ -540,10 +559,181 @@ function loginHtml() {
     <input id="lk" placeholder="Link o llave de acceso" autocomplete="off" autocapitalize="off"><button class="btn pri" style="width:100%" data-act="login">Entrar</button></div>`;
 }
 
+/* =====================================================================
+   DESPACHOS (móvil) — agenda por día, agendar, choques y reporte WhatsApp. Requiere conexión.
+   ===================================================================== */
+const DP_REC = ['Acceso y descarga', 'Grúa torre', 'Montacargas / ascensor', 'Bodega / acopio'];
+const DP_COL = { 'Acceso y descarga': '#3b82c4', 'Grúa torre': '#d9822b', 'Montacargas / ascensor': '#8b5cc6', 'Bodega / acopio': '#2e9e8f' };
+const DP_TIPOS = ['Entrega a obra', 'Traslado interno'];
+const DP_EST = ['Programado', 'Confirmado', 'Realizado', 'Cancelado'];
+const DP_EMO = { Programado: '🕒', Confirmado: '✅', Realizado: '☑️', Cancelado: '❌' };
+const DIAS3 = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const mondayOf = n => n - (dowOf(n) + 6) % 7;
+const dpByTime = (a, b) => (a.fecha + a.hora_ini).localeCompare(b.fecha + b.hora_ini) || a.hora_fin.localeCompare(b.hora_fin);
+const dpDayName = iso => `${DIAS3[dowOf(dn(iso))]} ${fmt(iso)}`;
+S.dpm = { mon: mondayOf(dn(todayIso())), day: todayIso(), list: [], ok: false, loading: false, err: '', key: '', draft: null, pending: null, rep: '' };
+const dpCanEdit = () => !!S.me && ['terreno', 'editor', 'admin'].includes(S.me.rol);
+const dpKey = () => S.pid + '|' + S.dpm.mon;
+function dpConflictIds(list) {
+  const ids = new Set(), act = list.filter(e => e.estado !== 'Cancelado');
+  for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
+    const a = act[i], b = act[j];
+    if (a.fecha === b.fecha && a.hora_ini < b.hora_fin && b.hora_ini < a.hora_fin && a.recursos.some(r => b.recursos.includes(r))) { ids.add(a.id); ids.add(b.id); }
+  }
+  return ids;
+}
+async function dpmLoad(force) {
+  const P = S.dpm; if (!S.project || P.loading) return;
+  if (!force && P.ok && P.key === dpKey()) return;
+  P.loading = true; P.err = ''; const key = dpKey();
+  try { const j = await call('listDespachos', { id: S.pid, desde: isoOf(P.mon), hasta: isoOf(P.mon + 6) }); P.list = j.despachos || []; }
+  catch (e) { P.err = navigator.onLine === false ? 'Sin conexión: los despachos requieren internet.' : e.message; P.list = []; }
+  P.key = key; P.ok = true; P.loading = false;
+  if (S.tab === 'desp') dpmRender();
+}
+function dpmRender() {
+  const P = S.dpm, el = $('#list'); if (!el) return;
+  el.className = '';
+  if (!P.ok || P.key !== dpKey()) { el.innerHTML = '<div class="empty">Cargando despachos…</div>'; dpmLoad(); return; }
+  const conf = dpConflictIds(P.list), can = dpCanEdit();
+  const strip = []; for (let i = 0; i < 6; i++) {
+    const d = P.mon + i, iso = isoOf(d), n = P.list.filter(e => e.fecha === iso && e.estado !== 'Cancelado').length, hol = (S.feriados || []).some(f => (f.fecha || f) === iso);
+    strip.push(`<button class="dpd${iso === P.day ? ' on' : ''}${iso === todayIso() ? ' hoy' : ''}" data-act="dpDay" data-d="${iso}"><small>${DIAS3[dowOf(d)]}${hol ? '·F' : ''}</small><b>${iso.slice(8)}</b><i>${n ? n : ''}</i></button>`);
+  }
+  const ev = P.list.filter(e => e.fecha === P.day).sort(dpByTime);
+  const cards = ev.map(e => `<div class="dpc st-${e.estado}${conf.has(e.id) ? ' conf' : ''}" data-act="dpEdit" data-id="${esc(e.id)}" style="border-left-color:${DP_COL[(e.recursos || [])[0]] || '#6b7280'}">
+    <div class="dpt"><b>${e.hora_ini}–${e.hora_fin}</b> <span>${DP_EMO[e.estado] || ''} ${esc(e.estado)}</span>${conf.has(e.id) ? ' <span class="neg">⚠ choque</span>' : ''}</div>
+    <div class="nm">${esc(e.descripcion)}</div>
+    <div class="meta"><span>${e.tipo === 'Traslado interno' ? '🔁 Traslado' : '🚚 Entrega'}</span>${e.empresa ? `<span>${esc(e.empresa)}</span>` : ''}${e.piso ? `<span>→ ${esc(e.piso)}</span>` : ''}${e.responsable ? `<span>Resp.: ${esc(e.responsable)}</span>` : ''}</div>
+    <div class="meta">${e.recursos.map(r => `<span><i class="dpdot" style="background:${DP_COL[r]}"></i>${esc(r)}</span>`).join('')}</div></div>`).join('');
+  el.innerHTML = `<div class="dpnav"><button class="ib2" data-act="dpWeek" data-s="-1">◀</button><b>${isoOf(P.mon).slice(8)} ${MES3[new Date((P.mon + 5) * DAY).getUTCMonth()]} – ${isoOf(P.mon + 5).slice(8)} ${MES3[new Date((P.mon + 5) * DAY).getUTCMonth()]}</b><button class="ib2" data-act="dpWeek" data-s="0">Hoy</button><button class="ib2" data-act="dpWeek" data-s="1">▶</button></div>
+    <div class="dpstrip">${strip.join('')}</div>
+    <div class="dpact">${can ? '<button class="btn pri" data-act="dpNew">+ Agendar</button>' : ''}<button class="btn" data-act="dpRep" data-k="dia">Reporte del día</button><button class="btn" data-act="dpRep" data-k="sem">Reporte semanal</button></div>
+    ${P.err ? `<div class="empty neg">${esc(P.err)}</div>` : ''}
+    <div class="dptitle">${dpDayName(P.day)} · ${ev.filter(e => e.estado !== 'Cancelado').length} despachos</div>
+    ${cards || '<div class="empty">Sin despachos este día.' + (can ? '<br>Toca “+ Agendar”.' : '') + '</div>'}`;
+}
+function dpmForm(d) {
+  const can = dpCanEdit(), P = S.dpm; P.draft = d;
+  const subs = [...new Set(S.leaves.map(t => t.sub).filter(Boolean))].sort();
+  const dis = can ? '' : 'disabled';
+  sheet(`<h3>${d.id ? 'Despacho' : 'Nuevo despacho'}</h3><div class="det dpf">
+    <div><label>Fecha</label><input type="date" id="dpfFecha" value="${esc(d.fecha || '')}" ${dis}></div>
+    <div class="dp2"><div><label>Desde</label><input type="time" step="900" id="dpfIni" value="${esc(d.hora_ini || '')}" ${dis}></div><div><label>Hasta</label><input type="time" step="900" id="dpfFin" value="${esc(d.hora_fin || '')}" ${dis}></div></div>
+    <div><label>Tipo</label><select id="dpfTipo" ${dis}>${DP_TIPOS.map(t => `<option ${d.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div><label>Recursos que ocupa</label>${DP_REC.map(r => `<label class="dpck"><input type="checkbox" class="dpfRec" value="${esc(r)}" ${(d.recursos || []).includes(r) ? 'checked' : ''} ${dis}><i class="dpdot" style="background:${DP_COL[r]}"></i>${esc(r)}</label>`).join('')}</div>
+    <div><label>Qué se despacha / traslada</label><input type="text" id="dpfDesc" value="${esc(d.descripcion || '')}" placeholder="Ej.: Bandejas 200 mm, 3 pallets" ${dis}></div>
+    <div><label>Proveedor / empresa</label><input type="text" id="dpfEmp" value="${esc(d.empresa || '')}" ${dis}></div>
+    <div><label>Subcontrato</label><input type="text" id="dpfSub" list="dpSubs" value="${esc(d.subcontrato || '')}" ${dis}><datalist id="dpSubs">${subs.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div>
+    <div class="dp2"><div><label>Destino (piso / zona)</label><input type="text" id="dpfPiso" value="${esc(d.piso || '')}" ${dis}></div><div><label>Responsable</label><input type="text" id="dpfResp" value="${esc(d.responsable || '')}" ${dis}></div></div>
+    <div><label>Contacto / patente</label><input type="text" id="dpfCont" value="${esc(d.contacto || '')}" ${dis}></div>
+    <div><label>Estado</label><select id="dpfEst" ${dis}>${DP_EST.map(t => `<option ${(d.estado || 'Programado') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div><label>Notas</label><textarea id="dpfNotas" ${dis}>${esc(d.notas || '')}</textarea></div>
+    <div class="chips">${can ? '<button class="btn pri" data-act="dpSave">Guardar</button>' : ''}${can && d.id ? '<button class="btn" data-act="dpDup">Duplicar</button>' : ''}${d.id && ['editor', 'admin'].includes(S.me.rol) ? '<button class="btn dan" data-act="dpDel">Eliminar</button>' : ''}<button class="btn" data-act="closesheet2">Cerrar</button></div></div>`);
+}
+function dpmRead() {
+  const g = id => (($('#' + id) || {}).value || '').trim();
+  return { id: (S.dpm.draft && S.dpm.draft.id) || '', fecha: g('dpfFecha'), hora_ini: g('dpfIni'), hora_fin: g('dpfFin'), tipo: g('dpfTipo'), estado: g('dpfEst'),
+    recursos: [...document.querySelectorAll('.dpfRec:checked')].map(x => x.value), descripcion: g('dpfDesc'), empresa: g('dpfEmp'), subcontrato: g('dpfSub'),
+    piso: g('dpfPiso'), responsable: g('dpfResp'), contacto: g('dpfCont'), notas: g('dpfNotas') };
+}
+async function dpmSave(forzar) {
+  const P = S.dpm, d = forzar && P.pending ? P.pending : dpmRead(); P.pending = null;
+  if (!d.descripcion) return toast('Indica qué se despacha');
+  if (!d.fecha || !d.hora_ini || !d.hora_fin) return toast('Completa fecha y horas');
+  try {
+    const j = await call('saveDespacho', { id: S.pid, despacho: d, forzar: !!forzar });
+    if (j.conflicto) return dpmConflict(j.conflictos, d);
+    closeSheet(); toast(d.id ? 'Despacho actualizado' : 'Despacho agendado');
+    P.day = d.fecha; P.mon = mondayOf(dn(d.fecha)); P.ok = false; if (S.tab === 'desp') dpmRender();
+  } catch (e) { toast(navigator.onLine === false ? 'Sin conexión: no se pudo guardar' : 'Error: ' + e.message); }
+}
+function dpmConflict(chs, d) {
+  S.dpm.pending = d;
+  sheet(`<h3>⚠ Choque de recursos</h3><p>Ese horario ya está ocupado en el mismo recurso:</p>${chs.map(c => `<div class="dpc conf"><div class="dpt"><b>${c.hora_ini}–${c.hora_fin}</b></div><div class="nm">${esc(c.descripcion)}</div><div class="meta">${c.empresa ? `<span>${esc(c.empresa)}</span>` : ''}<span>${esc(c.recursos.join(', '))}</span></div></div>`).join('')}
+    <div class="chips"><button class="btn pri" data-act="dpBack">Volver y cambiar</button><button class="btn dan" data-act="dpForce">Guardar igual</button></div>`);
+}
+let _dpDel = 0;
+async function dpmDelete() {
+  if (!_dpDel) { _dpDel = 1; toast('Pulsa Eliminar otra vez para confirmar'); setTimeout(() => { _dpDel = 0; }, 4000); return; }
+  _dpDel = 0;
+  try { await call('deleteDespacho', { id: S.pid, despacho_id: S.dpm.draft.id }); closeSheet(); toast('Despacho eliminado'); S.dpm.ok = false; dpmRender(); }
+  catch (e) { toast('Error: ' + e.message); }
+}
+/* ---- reportes ---- */
+function dpLine(e) {
+  return `${DP_EMO[e.estado] || '•'} ${e.hora_ini}–${e.hora_fin} · ${e.tipo === 'Traslado interno' ? 'Traslado' : 'Entrega'}: ${e.descripcion}${e.empresa ? ' (' + e.empresa + ')' : ''}${e.subcontrato && e.subcontrato !== e.empresa ? ' · ' + e.subcontrato : ''}${e.piso ? ' → ' + e.piso : ''}${e.recursos.length ? ' · ' + e.recursos.join(' + ') : ''}${e.responsable ? ' · Resp.: ' + e.responsable : ''}${e.contacto ? ' · ' + e.contacto : ''}`;
+}
+function dpTextDay(iso, list) {
+  const ev = list.filter(e => e.fecha === iso).sort(dpByTime), act = ev.filter(e => e.estado !== 'Cancelado'), canc = ev.length - act.length;
+  let s = `*DESPACHOS · ${dpDayName(iso)}*\n${S.project.nombre}\n\n` + (act.length ? act.map(dpLine).join('\n') : 'Sin despachos programados.');
+  if (canc) s += `\n\n_Cancelados: ${canc}_`;
+  const ch = dpConflictIds(act); if (ch.size) s += `\n\n⚠️ ${ch.size} despachos con choque de recursos`;
+  return s;
+}
+function dpTextWeek(mon, list) {
+  const b = isoOf(mon + 5), MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  let s = `*DESPACHOS · Semana del ${isoOf(mon).slice(8)} al ${b.slice(8)} de ${MES[new Date((mon + 5) * DAY).getUTCMonth()]} ${b.slice(0, 4)}*\n${S.project.nombre}\n`;
+  const act = list.filter(e => e.estado !== 'Cancelado'), canc = list.length - act.length;
+  for (let i = 0; i < 6; i++) {
+    const iso = isoOf(mon + i), ev = act.filter(e => e.fecha === iso).sort(dpByTime);
+    if (!ev.length && i === 5) continue;
+    s += `\n*${dpDayName(iso)}*\n` + (ev.length ? ev.map(dpLine).join('\n') : '—') + '\n';
+  }
+  const byRec = DP_REC.map(r => [r, act.filter(e => e.recursos.includes(r)).length]).filter(x => x[1]);
+  s += `\n*Resumen:* ${act.length} despachos${byRec.length ? ' (' + byRec.map(x => x[0] + ' ' + x[1]).join(' · ') + ')' : ''}`;
+  const real = act.filter(e => e.estado === 'Realizado').length; if (real) s += `\nRealizados: ${real}`;
+  if (canc) s += `\nCancelados: ${canc}`;
+  const ch = dpConflictIds(act); if (ch.size) s += `\n⚠️ ${ch.size} despachos con choque de recursos`;
+  return s;
+}
+function dpmReport(kind) {
+  const t = dn(todayIso()); S.dpm.rep = kind;
+  const ctl = kind === 'dia' ? `<label>Fecha</label><input type="date" id="dpRd" value="${esc(S.dpm.day)}">`
+    : `<label>Semana</label><select id="dpRw"><option value="-1">Semana pasada</option><option value="0" ${dowOf(t) >= 1 && dowOf(t) < 5 ? 'selected' : ''}>Esta semana</option><option value="1" ${dowOf(t) >= 5 || dowOf(t) === 0 ? 'selected' : ''}>Próxima semana</option></select>`;
+  sheet(`<h3>${kind === 'dia' ? 'Reporte diario' : 'Reporte semanal'}</h3><div class="det dpf"><div>${ctl}</div><textarea id="dpTxt" rows="12" readonly style="min-height:220px;font-size:13px">Generando…</textarea>
+    <div class="chips"><button class="btn pri" data-act="dpShare">Compartir / Copiar</button><button class="btn" data-act="closesheet2">Cerrar</button></div></div>`);
+  dpmReportGen();
+}
+async function dpmReportGen() {
+  const kind = S.dpm.rep, box = $('#dpTxt'); if (!box) return;
+  let desde, hasta, mon;
+  if (kind === 'dia') { desde = hasta = ($('#dpRd').value || todayIso()); }
+  else { mon = mondayOf(dn(todayIso())) + 7 * (+$('#dpRw').value || 0); desde = isoOf(mon); hasta = isoOf(mon + 6); }
+  box.value = 'Generando…';
+  try { const j = await call('listDespachos', { id: S.pid, desde, hasta }); if (!$('#dpTxt')) return; box.value = kind === 'dia' ? dpTextDay(desde, j.despachos || []) : dpTextWeek(mon, j.despachos || []); }
+  catch (e) { box.value = navigator.onLine === false ? 'Sin conexión: el reporte requiere internet.' : 'Error: ' + e.message; }
+}
+function dpmShare() {
+  const v = ($('#dpTxt') || {}).value || '';
+  if (navigator.share) navigator.share({ text: v }).catch(() => { });
+  else if (navigator.clipboard) navigator.clipboard.writeText(v).then(() => toast('Reporte copiado: pégalo en WhatsApp'));
+}
+function dpmAct(act, b) {
+  const P = S.dpm;
+  switch (act) {
+    case 'dpDay': P.day = b.dataset.d; dpmRender(); break;
+    case 'dpWeek': { const s = +b.dataset.s; if (s === 0) { P.mon = mondayOf(dn(todayIso())); P.day = todayIso(); } else { P.mon += 7 * s; P.day = isoOf(P.mon); } P.ok = false; dpmRender(); break; }
+    case 'dpNew': dpmForm({ fecha: P.day, hora_ini: '08:00', hora_fin: '09:00', tipo: DP_TIPOS[0], recursos: ['Acceso y descarga'], estado: 'Programado' }); break;
+    case 'dpEdit': { const d = P.list.find(x => x.id === b.dataset.id); if (d) dpmForm(d); break; }
+    case 'dpSave': dpmSave(false); break;
+    case 'dpForce': dpmSave(true); break;
+    case 'dpBack': dpmForm(P.pending || P.draft); break;
+    case 'dpDup': dpmForm(Object.assign({}, dpmRead(), { id: '', estado: 'Programado' })); break;
+    case 'dpDel': dpmDelete(); break;
+    case 'dpRep': dpmReport(b.dataset.k); break;
+    case 'dpShare': dpmShare(); break;
+    case 'closesheet2': closeSheet(); break;
+  }
+}
+document.addEventListener('change', e => { if (e.target.id === 'dpRd' || e.target.id === 'dpRw') dpmReportGen(); });
+
 /* ---------- Eventos ---------- */
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, card_ = b.closest('.card'), uid = card_ ? +card_.dataset.u : null;
+  if (act.startsWith('dp') || act === 'closesheet2') { dpmAct(act, b); return; }
   switch (act) {
     case 'toggle': { const prev = S.open; S.open = S.open === uid ? null : uid; if (prev != null) updateCard(prev); if (S.open != null) { updateCard(S.open); } break; }
     case 'set': setAvance(uid, +b.dataset.v); break;
@@ -552,7 +742,7 @@ document.addEventListener('click', e => {
     case 'nota': { const ta = document.getElementById('nt' + uid); if (addNota(uid, ta && ta.value)) { ta.value = ''; } break; }
     case 'tab': S.tab = b.dataset.t; S.q = ''; S.limit = 40; S.open = null; render(); break;
     case 'more': S.limit += 40; renderList(); break;
-    case 'refresh': closeSheet(); refresh(false); break;
+    case 'refresh': if (S.tab === 'desp') S.dpm.ok = false; closeSheet(); refresh(false); break;
     case 'menu': openMenu(); break;
     case 'closesheet': if (e.target === b) closeSheet(); break;
     case 'askSub': closeSheet(); askSub(); break;
