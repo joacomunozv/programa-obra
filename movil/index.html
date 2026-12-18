@@ -571,7 +571,7 @@ const DIAS3 = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const mondayOf = n => n - (dowOf(n) + 6) % 7;
 const dpByTime = (a, b) => (a.fecha + a.hora_ini).localeCompare(b.fecha + b.hora_ini) || a.hora_fin.localeCompare(b.hora_fin);
-const dpDayName = iso => `${DIAS3[dowOf(dn(iso))]} ${fmt(iso)}`;
+const dpDayName = iso => `${DIAS3[dowOf(dn(iso))]} ${iso.slice(8)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
 S.dpm = { mon: mondayOf(dn(todayIso())), day: todayIso(), list: [], ok: false, loading: false, err: '', key: '', draft: null, pending: null, rep: '' };
 const dpCanEdit = () => !!S.me && ['terreno', 'editor', 'admin'].includes(S.me.rol);
 const dpKey = () => S.pid + '|' + S.dpm.mon;
